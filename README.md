@@ -2,7 +2,7 @@
 
 Personal envelope budgeting by pay cycle, across several wallets and bank accounts. It replaces a Google Sheet, and the main goal is that recording a transaction takes seconds. [docs/SPEC.md](docs/SPEC.md) is the source of truth and defines the milestones.
 
-Milestones M1 to M5 exist today: the schema and migrations, seed data, login, the user-scoped data layer, the id-ID formatter and amount parser, `lib/finance.ts` with every SPEC section 4 formula, the Overview home screen, and Quick Record (as a sheet from any app page and at `/record`), installable as a PWA with an offline queue. M4 added the Transactions, Plan, Budgets and Cycles screens, with Close cycle. M5 added Reconcile, Analytics, Borrows, Wishlist and Settings. Deployment (M6) is handled separately.
+Milestones M1 to M5 exist today: the schema and migrations, seed data, login, the user-scoped data layer, the id-ID formatter and amount parser, `lib/finance.ts` with every SPEC section 4 formula, the Overview home screen, and Quick Record (as a sheet from any app page and at `/record`), installable as a PWA with an offline queue. M4 added the Transactions, Plan, Budgets and Cycles screens, with Close cycle. M5 added Reconcile, Analytics, Borrows, Wishlist and Settings. M6 added the production Dockerfile, migrations on start and the deploy steps below.
 
 ## Local development
 
@@ -49,6 +49,67 @@ Postgres has no port on the host. If port 3000 is taken, set `APP_PORT` in `.env
 The container runs as uid 1000 so that files it writes to the bind mount, such as new migrations, stay owned by you. If your host uid is different, change `user:` in `docker-compose.dev.yml`.
 
 After you change `.env`, run `docker compose up -d app` to recreate the container with the new values.
+
+## Deploy
+
+Production runs the `Dockerfile` in this repo. Its `app` stage is the Next.js standalone server on `node:26-slim`, running as the unprivileged `node` user. Next to it you need Postgres 16 and a reverse proxy that serves the app over HTTPS, because the service worker only registers on a secure origin. Keep Postgres off the host's ports.
+
+Pending migrations are applied when the container starts (`instrumentation.ts`, with Drizzle's runtime migrator), before the server takes requests. If a migration fails, the server doesn't start, and `docker compose logs app` shows why. The image has a healthcheck that fetches `/login` every 30 seconds.
+
+The app container needs `DATABASE_URL`, `AUTH_SECRET` and `APP_URL` (see [Environment variables](#environment-variables)). `APP_URL` is the public https origin, for example `https://fintrace.example.com`. Generate the secrets with `openssl rand -hex 32` and keep them in a `.env` that only you can read.
+
+The production image has no tsx or drizzle-kit, so the seed runs from the `build` stage, which has every dependency. The commands below assume a compose project with an `app` service (`target: app`), a `db` service (`postgres:16` with a named volume), and a `seed` service (`target: build`, `command: ["pnpm", "db:seed"]`, with `DATABASE_URL`, `SEED_EMAIL` and `SEED_PASSWORD`).
+
+First deploy:
+
+```sh
+docker compose up -d --build    # builds the image, starts Postgres, applies migrations
+docker compose run --rm seed    # creates your login once
+```
+
+Then open `APP_URL` and sign in. Once the seed password is in your password manager, delete `SEED_PASSWORD` from `.env`.
+
+## Update
+
+```sh
+git pull
+docker compose up -d --build app
+```
+
+The new container applies any new migrations as it starts. Old images pile up over time; `docker image prune` removes the dangling ones.
+
+## Backup and restore
+
+Back up with `pg_dump` piped to `gzip`, as the [Postgres backup docs](https://www.postgresql.org/docs/16/backup-dump.html) describe. Run it from a container on the same network as the database, or with `docker compose exec`:
+
+```sh
+docker compose exec -T db pg_dump -U fintrace fintrace | gzip > fintrace-$(date +%F).sql.gz
+```
+
+Run that nightly and delete files older than 14 days, for example with `find <dir> -name 'fintrace-*.sql.gz' -mtime +13 -delete`. A dump on the same disk as the database doesn't survive that disk, so copy the files to another machine as well:
+
+```sh
+rsync -a --info=progress2 server:/path/to/backups/ ~/fintrace-backups/
+```
+
+Restore into an empty database. To check a dump without touching the live data, load it into a throwaway database next to it and count some rows:
+
+```sh
+docker compose exec db createdb -U fintrace restore_test
+gunzip -c fintrace-YYYY-MM-DD.sql.gz | docker compose exec -T db psql -U fintrace -d restore_test -v ON_ERROR_STOP=1 -q
+docker compose exec db psql -U fintrace -d restore_test -c 'select count(*) from transactions'
+docker compose exec db dropdb -U fintrace restore_test
+```
+
+To replace the live database, stop the app, drop and recreate the database, load the dump, then start the app again:
+
+```sh
+docker compose stop app
+docker compose exec db dropdb -U fintrace fintrace
+docker compose exec db createdb -U fintrace fintrace
+gunzip -c fintrace-YYYY-MM-DD.sql.gz | docker compose exec -T db psql -U fintrace -d fintrace -v ON_ERROR_STOP=1 -q
+docker compose start app
+```
 
 ## Environment variables
 

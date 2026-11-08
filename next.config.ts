@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Self-contained server for the production image (Dockerfile).
+  output: "standalone",
   async headers() {
     // The service worker must never be served stale (Next.js PWA guide).
     return [
