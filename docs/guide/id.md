@@ -41,6 +41,37 @@ Di bawah kolom nama barang, **Record again** menampilkan barang terakhir. Ketuk 
 
 Tanpa koneksi, catatan disimpan di ponsel dan dikirim begitu kamu online lagi.
 
+## Catat beberapa sekaligus
+
+Cocok untuk satu struk belanja, atau pengeluaran beberapa hari sekaligus. Fitur ini butuh layar lebar, misalnya laptop.
+
+1. Buka **Transactions** lalu ketuk **Batch** di baris isian cepat.
+2. Atur tanggal dan Fund bawaan. Semua baris memakainya.
+3. Isi satu baris per catatan: jenis, nama barang, jumlah, dan kategori atau Budget kalau perlu. Fund tiap baris bisa diganti.
+4. Tekan `Enter` di baris terakhir untuk menambah baris.
+5. Periksa totalnya di bawah, lalu ketuk **Save all**.
+
+Semua baris disimpan bersamaan, atau tidak sama sekali kalau ada yang salah. Pesannya menyebut baris yang perlu diperbaiki. **Undo** di notifikasi menghapus seluruh batch.
+
+### Tempel daftar
+
+Ketuk **Paste** lalu tulis satu catatan per baris, misalnya `Nasi goreng 25rb` atau `-15k mama lika`. Jumlah boleh di depan atau di belakang nama barang.
+
+Tambahkan kategori, Budget dan Fund setelah jumlah, dipisah `;` atau tab: `Kopi; 18k; Coffee; Meal; Cash`. Daftar yang disalin dari spreadsheet langsung bisa dipakai.
+
+Awali baris dengan tanda untuk menentukan jenisnya:
+
+- `-` atau tanpa tanda: Expense
+- `+`: Income, misalnya `+Gaji 5jt`
+- `~`: Saving
+- `=`: Transfer
+
+Transfer berisi Fund, bukan kategori. `=Top up; 100k; Gopay` memindahkan uang dari Fund bawaan ke Gopay. `=Pindah; 1jt; Jago; Cash` memindahkannya dari Jago ke Cash.
+
+Nama Fund, kategori dan Budget dicocokkan dengan milikmu, jadi `Mael` tetap ketemu Meal. Nama yang ditebak atau tidak dikenal diberi warna, jadi periksa dulu sebelum menyimpan. Fund yang tidak dikenal harus dipilih manual. Kategori atau Budget yang tidak dikenal disimpan kosong. Tempelan tidak pernah membuat nama baru.
+
+Jumlah memakai koma untuk desimal: `30,08k`, bukan `30.08k`. Aplikasi menyarankan perbaikannya kalau kamu mengetik titik.
+
 ## Isi Budget
 
 Pemasukan masuk ke **Unallocated**. Pindahkan ke Budget supaya setiap Budget menunjukkan sisa yang masih bisa dipakai.
