@@ -6,14 +6,19 @@ export type Match = { id: string; exact: boolean } | null;
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
 
-/** Edit distance, stopping early once it is past `limit`. */
+/** Edit distance where swapping two neighbours counts as one ("Mael" is one off "Meal"), stopping early past `limit`. */
 function distance(a: string, b: string, limit: number) {
   if (Math.abs(a.length - b.length) > limit) return limit + 1;
+  let before: number[] = [];
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {
     const row = [i];
-    for (let j = 1; j <= b.length; j++) row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    for (let j = 1; j <= b.length; j++) {
+      row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) row[j] = Math.min(row[j], before[j - 2] + 1);
+    }
     if (Math.min(...row) > limit) return limit + 1;
+    before = prev;
     prev = row;
   }
   return prev[b.length];
@@ -46,6 +51,8 @@ export function splitSign(text: string): [PastedType | null, string] {
 }
 
 const isAmount = (text: string) => parseAmount(splitSign(text)[1]) !== null;
+// Starts like a number, so a mistyped amount ("30.08k") still lands in Amount, where its hint shows.
+const looksAmount = (text: string) => /^(rp\.?\s*)?\d/i.test(splitSign(text)[1].trim());
 
 /**
  * One row per line, tab or ";" separated: item, amount, category, Budget, Fund (all but the first two
@@ -69,12 +76,12 @@ export function parsePaste(text: string): PastedRow[] {
         cells =
           last < 0
             ? [rest]
-            : isAmount(rest.slice(last + 1)) || !isAmount(rest.slice(0, first))
+            : isAmount(rest.slice(last + 1)) || !looksAmount(rest.slice(0, first))
               ? [rest.slice(0, last), rest.slice(last + 1)]
               : [rest.slice(0, first), rest.slice(first + 1)];
       }
       // Amount first: "15k; Mama Lika" reads the same as "Mama Lika; 15k".
-      if (isAmount(cells[0]) && !isAmount(cells[1] ?? "")) [cells[0], cells[1]] = [cells[1] ?? "", cells[0]];
+      if (looksAmount(cells[0]) && !looksAmount(cells[1] ?? "")) [cells[0], cells[1]] = [cells[1] ?? "", cells[0]];
       const [item = "", rawAmount = "", third = "", fourth = "", fifth = ""] = cells.map((c) => c.trim());
       const [amountType, amount] = splitSign(rawAmount);
       const type = lineType ?? amountType ?? "expense";

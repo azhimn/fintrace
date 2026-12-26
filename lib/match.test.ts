@@ -17,6 +17,7 @@ describe("matchName", () => {
   it("guesses a close match only when there is one", () => {
     expect(matchName("Fod", options)).toEqual({ id: "food", exact: false });
     expect(matchName("Trasnport", options)).toEqual({ id: "transport", exact: false });
+    expect(matchName("Fodo", options)).toEqual({ id: "food", exact: false });
     expect(matchName("Tran", options)).toEqual({ id: "transport", exact: false });
     expect(matchName("Ba", options)).toBeNull();
   });
@@ -49,11 +50,12 @@ describe("parsePaste", () => {
   });
 
   it("reads the amount first when the last word isn't one", () => {
-    expect(parsePaste("-15k mama lika\n-830k ram\n2 kopi 18k\n15k; Mama Lika; Food").map((r) => [r.type, r.item, r.amount, r.category])).toEqual([
+    expect(parsePaste("-15k mama lika\n-830k ram\n2 kopi 18k\n15k; Mama Lika; Food\n-30.08k pertalite").map((r) => [r.type, r.item, r.amount, r.category])).toEqual([
       ["expense", "mama lika", "15k", ""],
       ["expense", "ram", "830k", ""],
       ["expense", "2 kopi", "18k", ""],
       ["expense", "Mama Lika", "15k", "Food"],
+      ["expense", "pertalite", "30.08k", ""],
     ]);
   });
 

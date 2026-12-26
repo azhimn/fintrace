@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 const cell =
   "h-11 w-full min-w-0 rounded-field bg-field px-3 text-base outline-none focus-visible:shadow-[0_0_0_2px_var(--secondary)] data-guess:shadow-[0_0_0_2px_var(--hue-apricot)] aria-invalid:shadow-[0_0_0_2px_var(--destructive)] disabled:bg-field/60 disabled:text-muted-foreground";
 const cols =
-  "grid grid-cols-[minmax(0,1fr)_minmax(0,2.2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,1fr)_auto] items-center gap-2";
+  "grid grid-cols-[8.75rem_minmax(0,2.2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,1fr)_auto] items-center gap-2";
 // The paste signs, shown in the type menu so they are learned by use.
 const SIGN: Record<RecordType, string> = { expense: "−", income: "+", saving: "~", transfer: "=" };
 
