@@ -16,7 +16,9 @@ type Line = Row<typeof transactions, "quantity" | "amount" | "discount">;
 type Flow = Line &
   Row<typeof transactions, "type" | "sourceAccountId" | "destAccountId" | "sourceEnvelopeId" | "destEnvelopeId">;
 export type Txn = Flow &
-  Row<typeof transactions, "isOpening" | "subcategoryId" | "classification" | "tags" | "planItemId">;
+  Row<typeof transactions, "isOpening" | "subcategoryId" | "classification" | "tags" | "planItemId"> & {
+    borrowId?: string | null;
+  };
 export type PlanItem = Flow & Row<typeof planItems, "id">;
 export type Account = Row<typeof accounts, "id" | "kind" | "minBalance" | "countsAsUsable">;
 export type Subcategory = Row<typeof subcategories, "id" | "categoryId">;
@@ -31,6 +33,8 @@ export function lineTotal({ quantity, amount, discount }: Line) {
 }
 
 const isSpend = (t: Flow) => t.type === "expense" || t.type === "saving";
+/** Money a borrow moved: it leaves or reaches Funds and Budgets but is neither spending nor income. */
+const isLoan = (t: { borrowId?: string | null }) => !!t.borrowId;
 
 /** Totals and row counts per key. */
 export function tally<T extends Line, K>(rows: T[], key: (row: T) => K) {
@@ -121,9 +125,14 @@ export function envelopeBalances(envelopeIds: string[], txns: Txn[], plan: PlanI
             (t.isOpening || t.type === "income" || (t.type === "transfer" && crosses(t))),
         ),
       );
-      const spent = sum(txns.filter((t) => !t.isOpening && isSpend(t) && t.sourceEnvelopeId === id));
+      const spent = sum(txns.filter((t) => !t.isOpening && !isLoan(t) && isSpend(t) && t.sourceEnvelopeId === id));
       const movedOut = sum(
-        txns.filter((t) => !t.isOpening && t.type === "transfer" && t.sourceEnvelopeId === id && crosses(t)),
+        txns.filter(
+          (t) =>
+            !t.isOpening &&
+            t.sourceEnvelopeId === id &&
+            ((t.type === "transfer" && crosses(t)) || (isLoan(t) && isSpend(t))),
+        ),
       );
       const remaining = allocated - spent - movedOut;
       return [
@@ -180,7 +189,7 @@ const categoryOf = (subs: Subcategory[]) => {
 export function needsVsWants(txns: Txn[], subs: Subcategory[], days: number) {
   const weeks = days / 7;
   const category = categoryOf(subs);
-  const spend = txns.filter((t) => !t.isOpening && isSpend(t));
+  const spend = txns.filter((t) => !t.isOpening && !isLoan(t) && isSpend(t));
   return [...tally(spend, (t) => t.classification)].map(([classification, totals]) => ({
     classification,
     categories: [...tally(spend.filter((t) => t.classification === classification), category)].map(
@@ -193,7 +202,7 @@ export function needsVsWants(txns: Txn[], subs: Subcategory[], days: number) {
 /** Expense totals and counts per category, drilled down per subcategory, optionally for one tag. */
 export function subcategoryAnalysis(txns: Txn[], subs: Subcategory[], tag?: string) {
   const category = categoryOf(subs);
-  const rows = txns.filter((t) => !t.isOpening && t.type === "expense" && (!tag || t.tags.includes(tag)));
+  const rows = txns.filter((t) => !t.isOpening && !isLoan(t) && t.type === "expense" && (!tag || t.tags.includes(tag)));
   return [...tally(rows, category)].map(([categoryId, c]) => ({
     categoryId,
     ...c,
@@ -264,11 +273,32 @@ export function pairBalances(accts: Account[], txns: Txn[]) {
 /** Expense total per day of the cycle, in date order, with zero for days nothing was spent. */
 export function dailySpending(txns: (Txn & { date: string })[], cycle: Row<typeof cycles, "startDate" | "endDate">) {
   const byDate = tally(
-    txns.filter((t) => !t.isOpening && t.type === "expense"),
+    txns.filter((t) => !t.isOpening && !isLoan(t) && t.type === "expense"),
     (t) => t.date,
   );
   return Array.from({ length: cycleDays(cycle) }, (_, i) => {
     const date = new Date(Date.parse(cycle.startDate) + i * 86_400_000).toISOString().slice(0, 10);
     return { date, total: byDate.get(date)?.total ?? 0 };
   });
+}
+
+/**
+ * Splits a repayment of `amount` back over the Budgets the money was lent from: open loans
+ * (positive rows) oldest first, after taking off what was already repaid (negative rows).
+ * A null envelope is Unallocated; anything beyond what is owed goes there too.
+ */
+export function repaySplit(rows: Row<typeof borrows, "amount" | "date" | "envelopeId">[], amount: number) {
+  let repaid = -rows.filter((r) => r.amount < 0).reduce((s, r) => s + r.amount, 0);
+  let left = amount;
+  const out = new Map<string | null, number>();
+  const add = (envelopeId: string | null, n: number) => n > 0 && out.set(envelopeId, (out.get(envelopeId) ?? 0) + n);
+  for (const r of rows.filter((r) => r.amount > 0).sort((a, b) => a.date.localeCompare(b.date))) {
+    const owed = r.amount - Math.min(repaid, r.amount);
+    repaid -= r.amount - owed;
+    const take = Math.min(owed, left);
+    add(r.envelopeId, take);
+    left -= take;
+  }
+  add(null, left);
+  return [...out].map(([envelopeId, amount]) => ({ envelopeId, amount }));
 }

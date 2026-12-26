@@ -50,6 +50,13 @@
       "when": 1795484192242,
       "tag": "0006_settings_page_size",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798324509575,
+      "tag": "0007_borrow_link",
+      "breakpoints": true
     }
   ]
 }

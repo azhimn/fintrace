@@ -20,6 +20,8 @@ export default async function BorrowsPage() {
     amount: b.amount,
     date: b.date,
     fund: b.sourceAccountId ? (names.get(b.sourceAccountId) ?? null) : null,
+    fundId: b.sourceAccountId,
+    envelopeId: b.envelopeId,
   });
 
   // Owed to you first, then what you owe, then the even ones waiting to be settled.
@@ -93,6 +95,16 @@ export default async function BorrowsPage() {
               people={[...new Set(rows.map(personOf))].sort((a, b) => a.localeCompare(b))}
               funds={accounts.filter((a) => a.kind !== "external" && !a.archived)}
               budgets={envelopes}
+              open={Object.fromEntries(
+                people
+                  .filter((p) => p.net > 0)
+                  .map((p) => [
+                    p.person,
+                    rows
+                      .filter((b) => !b.settled && personOf(b) === p.person)
+                      .map(({ amount, date, envelopeId }) => ({ amount, date, envelopeId })),
+                  ]),
+              )}
             />
           </Section>
         </div>

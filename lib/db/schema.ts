@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
@@ -222,11 +223,14 @@ export const transactions = pgTable(
     note: text("note"),
     isOpening: boolean("is_opening").notNull().default(false),
     planItemId: uuid("plan_item_id").references(() => planItems.id, { onDelete: "set null" }),
+    // The money a borrow row moved; such rows are loans, kept out of spending and income totals.
+    borrowId: uuid("borrow_id").references((): AnyPgColumn => borrows.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     total: computedTotal(sql`round(quantity * amount - discount)::bigint`),
   },
   (t) => [
     index("transactions_cycle_date_idx").on(t.cycleId, t.date),
+    index("transactions_borrow_idx").on(t.borrowId),
     index("transactions_item_trgm_idx").using("gin", t.item.op("gin_trgm_ops")),
   ],
 );

@@ -76,6 +76,12 @@ export const borrowInput = z.object({
   date: z.iso.date(),
   sourceAccountId: z.uuid().nullish(),
   envelopeId: z.uuid().nullish(),
+  /** Money in only: how it goes back over Budgets (null = Unallocated). Defaults to all in envelopeId. */
+  splits: z
+    .array(z.object({ envelopeId: z.uuid().nullable(), amount: z.number().int().positive().max(MONEY) }))
+    .min(1)
+    .max(20)
+    .optional(),
 });
 
 export const wishInput = z
@@ -203,7 +209,7 @@ export function scopedTo(db: Db, userId: string) {
 
   const isId = (id: unknown): id is string => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id);
 
-  /** One of this user's own (non-opening) transactions with its cycle's status. */
+  /** One of this user's own transactions with its cycle's status; opening rows and borrow money excluded. */
   const ownRow = async (id: unknown) =>
     isId(id)
       ? (
@@ -211,7 +217,9 @@ export function scopedTo(db: Db, userId: string) {
             .select({ id: transactions.id, status: cycles.status })
             .from(transactions)
             .innerJoin(cycles, eq(cycles.id, transactions.cycleId))
-            .where(and(eq(transactions.id, id), eq(cycles.userId, userId), eq(transactions.isOpening, false)))
+            .where(
+              and(eq(transactions.id, id), eq(cycles.userId, userId), eq(transactions.isOpening, false), isNull(transactions.borrowId)),
+            )
         )[0]
       : undefined;
 
@@ -266,11 +274,12 @@ export function scopedTo(db: Db, userId: string) {
         .where(and(eq(transactions.cycleId, cycleId), inArray(transactions.cycleId, ownedCycles)))
         .orderBy(asc(transactions.date), asc(transactions.createdAt)),
     /** Newest first across all cycles, opening rows left out. */
+    /** The latest records Overview can edit, so borrow money (managed on Borrows) is left out. */
     recentTransactions: (limit: number) =>
       db
         .select()
         .from(transactions)
-        .where(ownTransactions)
+        .where(and(ownTransactions, isNull(transactions.borrowId)))
         .orderBy(desc(transactions.date), desc(transactions.createdAt))
         .limit(limit),
     /** How often each account was a source and a destination, to put the most used chips first. */
@@ -461,7 +470,7 @@ export function scopedTo(db: Db, userId: string) {
 
     /** Count, spending and income over every match of the filters, so totals cover more than the page shown. */
     summarizeTransactions: async (f: TransactionFilters) => {
-      const real = sql`not ${transactions.isOpening}`;
+      const real = sql`not ${transactions.isOpening} and ${transactions.borrowId} is null`;
       const [row] = await db
         .select({
           count: count(),
@@ -736,23 +745,9 @@ export function scopedTo(db: Db, userId: string) {
       const parsed = borrowInput.safeParse(input);
       if (!parsed.success) return problem(parsed.error);
       const b = parsed.data;
-      if (b.sourceAccountId) {
-        const [own] = await db
-          .select({ id: accounts.id })
-          .from(accounts)
-          .where(and(eq(accounts.id, b.sourceAccountId), eq(accounts.userId, userId)));
-        if (!own) return "Pick one of your Funds";
-      }
-      if (b.envelopeId) {
-        const [own] = await db
-          .select({ id: envelopes.id })
-          .from(envelopes)
-          .where(and(eq(envelopes.id, b.envelopeId), eq(envelopes.userId, userId)));
-        if (!own) return "Pick one of your Budgets";
-      }
       // SPEC section 2: positive when money went out to them, negative when it came back or was borrowed.
       const out = b.direction === "out";
-      await db.insert(borrows).values({
+      const row = {
         userId,
         lender: out ? SELF : b.person,
         lendee: out ? b.person : SELF,
@@ -761,6 +756,57 @@ export function scopedTo(db: Db, userId: string) {
         date: b.date,
         sourceAccountId: b.sourceAccountId ?? null,
         envelopeId: b.envelopeId ?? null,
+      };
+      // No Fund: a tally only, as before.
+      if (!b.sourceAccountId) {
+        if (b.envelopeId) {
+          const [own] = await db
+            .select({ id: envelopes.id })
+            .from(envelopes)
+            .where(and(eq(envelopes.id, b.envelopeId), eq(envelopes.userId, userId)));
+          if (!own) return "Pick one of your Budgets";
+        }
+        await db.insert(borrows).values(row);
+        return null;
+      }
+
+      const cycle = await cycleOn(b.date);
+      if (!cycle) return "No cycle holds that date yet. Record one entry for it first.";
+      if (cycle.status === "closed") return "That date is in a closed cycle. Pick a date in the open one.";
+      const [external] = await db
+        .select({ id: accounts.id })
+        .from(accounts)
+        .where(and(eq(accounts.userId, userId), eq(accounts.kind, "external")));
+      if (!external) return "The External Fund is missing";
+      const splits = out ? [{ envelopeId: b.envelopeId ?? null, amount: b.amount }] : (b.splits ?? [{ envelopeId: b.envelopeId ?? null, amount: b.amount }]);
+      if (splits.reduce((s, x) => s + x.amount, 0) !== b.amount) return "The Budget amounts must add up to the amount";
+
+      const records: (typeof transactions.$inferInsert)[] = [];
+      for (const split of splits) {
+        const checked = await check(
+          {
+            id: crypto.randomUUID(),
+            item: b.item,
+            type: out ? "expense" : "income",
+            sourceAccountId: out ? b.sourceAccountId : external.id,
+            destAccountId: out ? external.id : b.sourceAccountId,
+            amount: split.amount,
+            date: b.date,
+            [out ? "sourceEnvelopeId" : "destEnvelopeId"]: split.envelopeId,
+            note: `${out ? "To" : "From"} ${b.person}`,
+          },
+          cycle.id,
+        );
+        if (!checked.success) return problem(checked.error);
+        records.push({ ...checked.data, cycleId: cycle.id });
+      }
+      await db.transaction(async (tx) => {
+        // Money out remembers the Budget it really left, Unallocated included, for repaySplit.
+        const [saved] = await tx
+          .insert(borrows)
+          .values({ ...row, envelopeId: out ? records[0].sourceEnvelopeId : row.envelopeId })
+          .returning({ id: borrows.id });
+        await tx.insert(transactions).values(records.map((r) => ({ ...r, borrowId: saved.id })));
       });
       return null;
     },
@@ -782,10 +828,18 @@ export function scopedTo(db: Db, userId: string) {
       });
     },
 
-    deleteBorrow: async (id: string) =>
-      isId(id) &&
-      (await db.delete(borrows).where(and(eq(borrows.id, id), eq(borrows.userId, userId))).returning({ id: borrows.id }))
-        .length > 0,
+    /** Removes a borrow and the money records it made (cascade), unless one sits in a closed cycle. */
+    deleteBorrow: async (id: string) => {
+      if (!isId(id)) return false;
+      const [locked] = await db
+        .select({ id: transactions.id })
+        .from(transactions)
+        .innerJoin(cycles, eq(cycles.id, transactions.cycleId))
+        .where(and(eq(transactions.borrowId, id), eq(cycles.status, "closed")));
+      if (locked) return false;
+      return (await db.delete(borrows).where(and(eq(borrows.id, id), eq(borrows.userId, userId))).returning({ id: borrows.id }))
+        .length > 0;
+    },
 
     wishlist: () =>
       db

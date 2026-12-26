@@ -5,6 +5,7 @@ import {
   type Txn,
   accountBalances,
   borrowBalances,
+  repaySplit,
   cycleDays,
   dailySpending,
   envelopeBalances,
@@ -176,6 +177,36 @@ describe("envelope balances", () => {
       row({ type: "expense", sourceAccountId: "jago", sourceEnvelopeId: "fuel", destAccountId: "external", amount: 80_000 }),
     ], []).get("fuel")!;
     expect(over).toMatchObject({ movedOut: 100_000, remaining: -4_951, overBudget: true });
+  });
+  it("counts money lent out as moved out, not spent", () => {
+    const lent = envelopeBalances(["meal"], [
+      ...txns,
+      row({ type: "expense", sourceAccountId: "jago", sourceEnvelopeId: "meal", destAccountId: "external", amount: 40_000, borrowId: "b1" }),
+    ], []).get("meal")!;
+    expect(lent).toMatchObject({ spent: 75_000, movedOut: 40_000, remaining: 585_000 });
+  });
+});
+
+describe("repay split", () => {
+  const lent = [
+    { amount: 130_000, date: "2026-12-18", envelopeId: "meal" },
+    { amount: 300_000, date: "2026-12-03", envelopeId: null },
+    { amount: 250_000, date: "2026-12-10", envelopeId: "rent" },
+  ];
+
+  it("pays the oldest loans back first", () => {
+    expect(repaySplit(lent, 500_000)).toEqual([
+      { envelopeId: null, amount: 300_000 },
+      { envelopeId: "rent", amount: 200_000 },
+    ]);
+  });
+
+  it("skips what was already repaid and sends any extra to Unallocated", () => {
+    expect(repaySplit([...lent, { amount: -350_000, date: "2026-12-20", envelopeId: null }], 400_000)).toEqual([
+      { envelopeId: "rent", amount: 200_000 },
+      { envelopeId: "meal", amount: 130_000 },
+      { envelopeId: null, amount: 70_000 },
+    ]);
   });
 });
 

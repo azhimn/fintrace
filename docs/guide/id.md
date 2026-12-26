@@ -123,7 +123,11 @@ Menutup siklus menguncinya. Saldo setiap Fund dan Budget dibawa ke siklus baru, 
 
 ### Borrows
 
-Catat uang yang kamu pinjamkan atau pinjam di **Borrows**. Pilih **Money out** untuk meminjamkan atau membayar kembali, dan **Money in** untuk meminjam atau menerima pembayaran kembali. Setiap orang menunjukkan sisa utangnya.
+Catat uang yang kamu pinjamkan atau pinjam di **Borrows**. Pilih **Money out** untuk meminjamkan, membayarkan tagihan seseorang, atau membayar kembali. Pilih **Money in** untuk meminjam atau menerima pembayaran kembali. Setiap orang menunjukkan sisa utangnya.
+
+Pilih **Fund** dan uangnya langsung keluar dari atau masuk ke Fund itu, dari atau ke Budget yang kamu pilih (Unallocated kalau tidak dipilih). Uang ini tidak dihitung sebagai pengeluaran atau pemasukan. Biarkan Fund di **None** kalau hanya ingin mencatat utangnya.
+
+Saat seseorang membayar kembali, fintrace mengembalikan uangnya ke Budget asal pinjaman, mulai dari pinjaman paling lama. Kamu bisa mengubah jumlahnya sebelum menyimpan. Catatan ini muncul di Transactions sebagai **Borrows**. Untuk mengubahnya, hapus pinjamannya lalu tambahkan lagi.
 
 ### Wishlist
 

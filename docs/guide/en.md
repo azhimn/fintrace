@@ -121,7 +121,11 @@ Closing locks the cycle. Every Fund and Budget balance carries into the new cycl
 
 ### Borrows
 
-Record money you lend or borrow on **Borrows**. Pick **Money out** for lending or paying back, and **Money in** for borrowing or being paid back. Each person shows what they still owe.
+Record money you lend or borrow on **Borrows**. Pick **Money out** for lending, paying a bill for someone, or paying back. Pick **Money in** for borrowing or being paid back. Each person shows what they still owe.
+
+Pick a **Fund** and the money leaves or reaches it right away, from or into the Budget you choose (Unallocated if you don't). It doesn't count as spending or income. Leave the Fund on **None** to keep only the tally.
+
+When someone pays you back, fintrace returns the money to the Budgets it was lent from, oldest loan first. You can change the amounts before saving. These records show on Transactions as **Borrows**. To change one, delete the borrow and add it again.
 
 ### Wishlist
 

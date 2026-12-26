@@ -101,7 +101,8 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
                   const budgetId = t.type === "income" ? t.destEnvelopeId : t.sourceEnvelopeId;
                   return {
                     input: { ...rowToInput(t), date: t.date },
-                    isOpening: t.isOpening,
+                    // Borrow money is managed on Borrows, so like opening rows it has no menu here.
+                    isOpening: t.isOpening || !!t.borrowId,
                     closed: closed.has(t.cycleId),
                     total: t.total ?? lineTotal(t),
                     date: formatDate(t.date),
@@ -122,7 +123,7 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
                             icon: budgets.get(t.destEnvelopeId ?? "")?.icon ?? "wallet",
                           }
                         : (budgets.get(budgetId ?? "") ?? null),
-                    category: t.isOpening ? "Carried over at close" : t.subcategoryId ? (subs.get(t.subcategoryId)?.name ?? null) : null,
+                    category: t.isOpening ? "Carried over at close" : t.borrowId ? "Borrows" : t.subcategoryId ? (subs.get(t.subcategoryId)?.name ?? null) : null,
                     categoryLook: t.subcategoryId ? (subs.get(t.subcategoryId)?.look ?? null) : null,
                     detail: [t.location, t.tags.length ? t.tags.join(", ") : null, t.note].filter(Boolean).join(" · "),
                   };
