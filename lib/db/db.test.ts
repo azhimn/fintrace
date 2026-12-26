@@ -360,6 +360,17 @@ describe("M4 cycles, plan and search", () => {
     expect(await scopedTo(db, bob).searchTransactions({ ...all, q: "padang" }, 50)).toEqual([]);
   });
 
+  it("pages transactions and totals every match in SQL", async () => {
+    const all = { cycle: "all" } as const;
+    const every = await dal.searchTransactions(all, 1000);
+    const pages = [...(await dal.searchTransactions(all, 2)), ...(await dal.searchTransactions(all, 2, 2))];
+    expect(pages.map((t) => t.id)).toEqual(every.slice(0, 4).map((t) => t.id));
+    const real = every.filter((t) => !t.isOpening);
+    const sum = (types: string[]) => real.filter((t) => types.includes(t.type)).reduce((s, t) => s + lineTotal(t), 0);
+    expect(await dal.summarizeTransactions(all)).toEqual({ count: every.length, spent: sum(["expense", "saving"]), income: sum(["income"]) });
+    expect((await scopedTo(db, bob).summarizeTransactions(all)).count).toBe(0);
+  });
+
   it("moves a pay day without gaps, and refuses one that strands records", async () => {
     expect(await dal.startCycle("2033-02-25", "2033-02-25", 25)).toBeNull();
     const second = await cycleOf("2033-02-25");
@@ -522,6 +533,9 @@ describe("M5 supporting screens", () => {
     expect(await dal.settings()).toMatchObject({ defaultPayDay: 28, shortcuts: { openQuickRecord: "n" } });
     expect(await dal.setShortcuts({ ...DEFAULT_SHORTCUTS, close: "mod+enter" })).toMatch(/share/);
     expect(await dal.setShortcuts({ ...DEFAULT_SHORTCUTS, close: "x" })).toMatch(/Ctrl/);
+    expect(await dal.setPageSize(100)).toBeNull();
+    expect(await dal.setPageSize(37)).toMatch(/page sizes/);
+    expect(await dal.settings()).toMatchObject({ defaultPayDay: 28, pageSize: 100 });
   });
 
   it("lets an admin add and reset users, and delete anyone else with all their data", async () => {

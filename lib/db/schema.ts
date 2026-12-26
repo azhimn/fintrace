@@ -89,8 +89,12 @@ export const settings = pgTable(
     userId: userId().primaryKey(),
     defaultPayDay: smallint("default_pay_day").notNull().default(25),
     shortcuts: jsonb("shortcuts").$type<Record<string, string>>().notNull().default({}),
+    pageSize: smallint("page_size").notNull().default(50),
   },
-  (t) => [check("settings_pay_day_range", sql`${t.defaultPayDay} between 1 and 31`)],
+  (t) => [
+    check("settings_pay_day_range", sql`${t.defaultPayDay} between 1 and 31`),
+    check("settings_page_size_range", sql`${t.pageSize} between 1 and 500`),
+  ],
 );
 
 export const accounts = pgTable(

@@ -439,7 +439,7 @@ export function RecordForm({ data, initial, plan, mode = "add", onDone, onClose,
                         className="figure h-14 min-w-0 flex-1 bg-transparent text-[2.5rem] font-semibold tracking-tight outline-none placeholder:text-amount-placeholder"
                       />
                     </div>
-                    <div className="mt-1 flex gap-2">
+                    <div className="mt-1 flex flex-wrap gap-2">
                       {["00", "000"].map((zeros) => (
                         <button
                           key={zeros}
@@ -473,7 +473,7 @@ export function RecordForm({ data, initial, plan, mode = "add", onDone, onClose,
                           {suffix}
                         </button>
                       ))}
-                      {showTotal && <span className="figure ml-auto self-center text-sm text-kraft-ink">Total {formatMoney(total)}</span>}
+                      {showTotal && <span className="figure ml-auto self-center text-sm whitespace-nowrap text-kraft-ink">Total {formatMoney(total)}</span>}
                     </div>
                     {err("amount")}
                   </div>
@@ -861,7 +861,8 @@ function FundChips({
   error?: string;
 }) {
   return (
-    <fieldset>
+    // min-w-0: a fieldset defaults to min-content width, so the scrolling chip row would widen the page.
+    <fieldset className="min-w-0">
       <legend className={cn(labelClass, "mb-2")}>{legend}</legend>
       <div className="-mx-5 flex gap-2 overflow-x-auto px-5 [scrollbar-width:none] lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0">
         {funds.map((a) => (

@@ -1,7 +1,8 @@
 "use client";
 
-import { DotsThreeIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, DotsThreeIcon } from "@phosphor-icons/react";
 import { Menu } from "@base-ui/react/menu";
+import { Select } from "@base-ui/react/select";
 import { Switch } from "@base-ui/react/switch";
 import { useState, useSyncExternalStore, useTransition } from "react";
 import { toasts } from "@/components/record/toast";
@@ -42,21 +43,23 @@ export function useAction() {
 export type MenuAction = { label: string; onClick: () => void; destructive?: boolean };
 
 /** The ⋯ menu at the end of a row. Bold, not fill: Phosphor's fill dots sit inside a box. */
+const menuItem = "flex h-11 cursor-pointer items-center rounded-field px-3 text-[0.9375rem] outline-none select-none transition-colors data-highlighted:bg-field";
+const menuPopup = "min-w-44 rounded-panel bg-panel p-1 shadow-[0_8px_24px_-8px_rgb(61_56_50/0.3)] outline-none";
+
 export function RowMenu({ label, actions }: { label: string; actions: MenuAction[] }) {
-  const item = "flex h-11 cursor-default items-center rounded-field px-3 text-[0.9375rem] outline-none select-none data-highlighted:bg-field";
   return (
     <Menu.Root>
       <Menu.Trigger
         aria-label={label}
-        className="flex size-11 shrink-0 items-center justify-center rounded-button text-quiet-control hover:bg-accent hover:text-foreground data-popup-open:bg-accent data-popup-open:text-foreground"
+        className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-button text-quiet-control transition-colors hover:bg-accent hover:text-foreground data-popup-open:bg-accent data-popup-open:text-foreground"
       >
         <DotsThreeIcon weight="bold" className="size-5" />
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner align="end" sideOffset={4} className="z-50">
-          <Menu.Popup className="min-w-44 rounded-panel bg-panel p-1 shadow-[0_8px_24px_-8px_rgb(61_56_50/0.3)] outline-none">
+          <Menu.Popup className={menuPopup}>
             {actions.map((a) => (
-              <Menu.Item key={a.label} onClick={a.onClick} className={cn(item, a.destructive && "text-destructive")}>
+              <Menu.Item key={a.label} onClick={a.onClick} className={cn(menuItem, a.destructive && "text-destructive")}>
                 {a.label}
               </Menu.Item>
             ))}
@@ -64,6 +67,45 @@ export function RowMenu({ label, actions }: { label: string; actions: MenuAction
         </Menu.Positioner>
       </Menu.Portal>
     </Menu.Root>
+  );
+}
+
+/** A field-styled dropdown of fixed choices. Its list is the ⋯ menu's, since native options can't take a pointer cursor. */
+export function Choice<K extends string>({
+  label,
+  value,
+  items,
+  onChange,
+  className,
+}: {
+  label: string;
+  value: K;
+  items: Record<K, string>;
+  onChange: (value: K) => void;
+  className?: string;
+}) {
+  return (
+    <Select.Root items={items} value={value} onValueChange={(v) => v && onChange(v)}>
+      <Select.Trigger aria-label={label} className={cn(fieldClass, "flex cursor-pointer items-center justify-between gap-2 text-left", className)}>
+        <Select.Value />
+        <Select.Icon>
+          <CaretDownIcon weight="fill" className="size-4 text-quiet-control" />
+        </Select.Icon>
+      </Select.Trigger>
+      <Select.Portal>
+        <Select.Positioner alignItemWithTrigger={false} align="start" sideOffset={4} className="z-50">
+          <Select.Popup className={cn(menuPopup, "min-w-(--anchor-width)")}>
+            <Select.List>
+              {(Object.entries(items) as [K, string][]).map(([k, text]) => (
+                <Select.Item key={k} value={k} className={cn(menuItem, "data-selected:font-semibold")}>
+                  <Select.ItemText>{text}</Select.ItemText>
+                </Select.Item>
+              ))}
+            </Select.List>
+          </Select.Popup>
+        </Select.Positioner>
+      </Select.Portal>
+    </Select.Root>
   );
 }
 

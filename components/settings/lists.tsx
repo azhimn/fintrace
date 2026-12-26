@@ -4,7 +4,7 @@ import { CaretDownIcon, CaretUpIcon } from "@phosphor-icons/react";
 import { Popover } from "@base-ui/react/popover";
 import { useId, useState, ViewTransition } from "react";
 import { deleteEnvelope, reorder, saveAccount, saveCategory, saveEnvelope, saveSubcategory } from "@/app/(app)/actions";
-import { fieldClass, labelClass, RowMenu, SwitchRow, useAction } from "@/components/shell/action";
+import { Choice, fieldClass, labelClass, RowMenu, SwitchRow, useAction } from "@/components/shell/action";
 import { IconBadge } from "@/components/shell/bits";
 import { Button } from "@/components/ui/button";
 import { formatAmountInput, parseAmount } from "@/lib/format";
@@ -41,7 +41,7 @@ function moved<T extends { id: string }>(rows: T[], id: string, step: -1 | 1, sa
 
 function Order({ name, up, down, run }: { name: string; up: string[] | null; down: string[] | null; run: (ids: string[]) => void }) {
   const button =
-    "flex size-11 shrink-0 items-center justify-center rounded-button text-quiet-control hover:bg-accent hover:text-foreground disabled:opacity-30 disabled:hover:bg-transparent";
+    "flex size-11 shrink-0 items-center justify-center rounded-button text-quiet-control transition-colors enabled:cursor-pointer hover:bg-accent hover:text-foreground disabled:opacity-30 disabled:hover:bg-transparent";
   return (
     <span className="flex shrink-0">
       <button type="button" aria-label={`Move ${name} up`} disabled={!up} onClick={() => up && run(up)} className={button}>
@@ -74,12 +74,12 @@ function LookPicker({
   onOpenChange?: (open: boolean) => void;
 }) {
   const choice =
-    "flex size-10 items-center justify-center rounded-full outline-none transition-[background-color,box-shadow,scale] duration-150 hover:bg-accent active:scale-90 motion-reduce:transition-none focus-visible:shadow-[0_0_0_2px_var(--secondary)] aria-pressed:bg-field aria-pressed:shadow-[0_0_0_2px_var(--secondary)]";
+    "flex size-10 cursor-pointer items-center justify-center rounded-full outline-none transition-[background-color,box-shadow,scale] duration-150 hover:bg-accent active:scale-90 motion-reduce:transition-none focus-visible:shadow-[0_0_0_2px_var(--secondary)] aria-pressed:bg-field aria-pressed:shadow-[0_0_0_2px_var(--secondary)]";
   return (
     <Popover.Root open={open} onOpenChange={onOpenChange}>
       <Popover.Trigger
         aria-label={`Icon and colour for ${name}`}
-        className="flex size-11 shrink-0 items-center justify-center rounded-button hover:bg-accent data-popup-open:bg-accent"
+        className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-button transition-colors hover:bg-accent data-popup-open:bg-accent"
       >
         <IconBadge icon={icon} hue={fixedHue ?? hueVar(hue)} />
       </Popover.Trigger>
@@ -145,7 +145,7 @@ function SavedText({ id, label, value, onSave, className }: { id?: string; label
         }}
         onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
         autoComplete="off"
-        className={cn(fieldClass, "-ml-3 bg-transparent hover:bg-field focus-visible:bg-field")}
+        className={cn(fieldClass, "-ml-3 bg-transparent transition-[background-color,box-shadow] hover:bg-field focus-visible:bg-field")}
       />
     </label>
   );
@@ -202,7 +202,7 @@ function AddRow({
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder={placeholder} autoComplete="off" className={fieldClass} />
         </label>
         {children}
-        <Button type="submit" size="lg" variant="secondary" disabled={pending} className="h-11 text-[0.9375rem]">
+        <Button type="submit" size="lg" variant="secondary" disabled={pending} className="h-11 cursor-pointer text-[0.9375rem]">
           Add
         </Button>
       </div>
@@ -238,16 +238,7 @@ export function FundSettings({ funds }: { funds: Fund[] }) {
       )}
       <li>
         <AddRow placeholder="New Fund name" icon="wallet" used={own.map((f) => f.hue)} onAdd={(name, look) => saveAccount(null, { ...look, name, kind })}>
-          <label>
-            <span className={sr}>Kind</span>
-            <select value={kind} onChange={(e) => setKind(e.target.value as keyof typeof KINDS)} className={cn(fieldClass, "w-32")}>
-              {Object.entries(KINDS).map(([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Choice label="Kind" value={kind} items={KINDS} onChange={setKind} className="w-32" />
         </AddRow>
       </li>
     </ul>
@@ -414,16 +405,7 @@ export function CategorySettings({ categories, budgets }: { categories: Category
       <ul className="rounded-panel bg-panel">
         <li>
           <AddRow placeholder="New category name" icon="tag" used={categories.map((c) => c.hue)} onAdd={(name, look) => saveCategory(null, { ...look, name, kind })}>
-            <label>
-              <span className={sr}>Kind</span>
-              <select value={kind} onChange={(e) => setKind(e.target.value as keyof typeof CATEGORY_KINDS)} className={cn(fieldClass, "w-32")}>
-                {Object.entries(CATEGORY_KINDS).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <Choice label="Kind" value={kind} items={CATEGORY_KINDS} onChange={setKind} className="w-32" />
           </AddRow>
         </li>
       </ul>

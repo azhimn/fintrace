@@ -138,6 +138,7 @@ export const saveSubcategory = async (id: string | null, categoryId: string, pat
 export const reorder = async (list: "accounts" | "envelopes" | "categories", ids: string[]) =>
   settle((await getDal()).reorder(list, ids));
 export const setPayDay = async (day: number) => settle((await getDal()).setPayDay(day));
+export const setPageSize = async (size: number) => settle((await getDal()).setPageSize(size));
 export const setShortcuts = async (input: unknown) => settle((await getDal()).setShortcuts(input));
 
 const NOT_ADMIN = "Only an admin can manage users.";

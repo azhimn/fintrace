@@ -5,6 +5,7 @@ import { AddressWindow, Band } from "@/components/shell/band";
 import { Empty, Money, Section } from "@/components/shell/bits";
 import { pickCycle } from "@/components/shell/cycle-stepper";
 import { Filters } from "@/components/transactions/filters";
+import { PageSize } from "@/components/transactions/page-size";
 import { QuickEntry } from "@/components/transactions/quick-entry";
 import { TransactionList } from "@/components/transactions/transaction-list";
 import { today } from "@/lib/calendar";
@@ -13,13 +14,11 @@ import { lineTotal } from "@/lib/finance";
 import { formatDate } from "@/lib/format";
 import { envelopeHue, hueVar } from "@/lib/hue";
 import { iconOf } from "@/lib/icons";
-import { rowToInput } from "@/lib/record";
+import { PAGE_SIZES, rowToInput } from "@/lib/record";
 import { getDal } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Transactions" };
-
-const PAGE = 50;
 
 export default async function TransactionsPage({ searchParams }: PageProps<"/transactions">) {
   const raw = await searchParams;
@@ -28,21 +27,24 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
   );
   const dal = await getDal();
   const date = today();
-  const [cycles, accounts, envelopes, categories, subcategories, tags] = await Promise.all([
+  const [cycles, accounts, envelopes, categories, subcategories, tags, settings] = await Promise.all([
     dal.cycles(),
     dal.accounts(),
     dal.envelopes(),
     dal.categories(),
     dal.subcategories(),
     dal.tags(),
+    dal.settings(),
   ]);
+  const pageSize = settings?.pageSize ?? 50;
   // No cycle in the URL means the current one; "all" is a choice of its own.
   const cycleValue = filters.cycle ?? pickCycle(cycles, undefined, date)?.id ?? "all";
-  // Every match, so the totals cover the whole view; the list shows one page of it.
-  const found = await dal.searchTransactions({ ...filters, cycle: cycleValue });
-  const pages = Math.max(1, Math.ceil(found.length / PAGE));
+  const view = { ...filters, cycle: cycleValue };
+  // Totals cover every match; only one page of rows leaves the database.
+  const summary = await dal.summarizeTransactions(view);
+  const pages = Math.max(1, Math.ceil(summary.count / pageSize));
   const page = Math.min(filters.page ?? 1, pages);
-  const rows = found.slice((page - 1) * PAGE, page * PAGE);
+  const rows = await dal.searchTransactions(view, pageSize, (page - 1) * pageSize);
   const pageHref = (n: number) => {
     const params = new URLSearchParams(Object.entries(raw).flatMap(([k, v]) => (k === "page" || v === undefined ? [] : [[k, String(v)]])));
     if (n > 1) params.set("page", String(n));
@@ -56,13 +58,7 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
   const subs = new Map(subcategories.map((s) => [s.id, { name: s.name, look: categoryLooks.get(s.categoryId) ?? null }]));
   const closed = new Set(cycles.filter((c) => c.status === "closed").map((c) => c.id));
 
-  let spent = 0;
-  let income = 0;
-  for (const t of found) {
-    if (t.isOpening) continue;
-    if (t.type === "income") income += lineTotal(t);
-    else if (t.type !== "transfer") spent += lineTotal(t);
-  }
+  const { spent, income, count } = summary;
 
   return (
     <>
@@ -72,7 +68,7 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
           <p className="text-[0.8125rem] font-medium text-kraft-ink">Spent and saved in this view</p>
           <Money value={spent} className="mt-0.5 block text-[2.125rem] leading-tight font-semibold tracking-[-0.01em]" />
           <p className="mt-2 text-[0.8125rem] text-kraft-ink">
-            Income <Money value={income} className="text-foreground" /> · {found.length} {found.length === 1 ? "record" : "records"}
+            Income <Money value={income} className="text-foreground" /> · {count} {count === 1 ? "record" : "records"}
           </p>
         </AddressWindow>
       </Band>
@@ -133,20 +129,25 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
                 })}
               />
             )}
-            {pages > 1 && (
-              <nav aria-label="Pages" className="flex items-center justify-between gap-3">
-                <PageLink href={pageHref(page - 1)} disabled={page === 1}>
-                  <CaretLeftIcon weight="fill" aria-hidden className="size-4" />
-                  Newer
-                </PageLink>
-                <span className="text-sm text-muted-foreground">
-                  {(page - 1) * PAGE + 1}–{(page - 1) * PAGE + rows.length} of {found.length}
-                </span>
-                <PageLink href={pageHref(page + 1)} disabled={page === pages}>
-                  Older
-                  <CaretRightIcon weight="fill" aria-hidden className="size-4" />
-                </PageLink>
-              </nav>
+            {summary.count > PAGE_SIZES[0] && (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <PageSize size={pageSize} />
+                {pages > 1 && (
+                  <nav aria-label="Pages" className="flex flex-1 items-center justify-between gap-3">
+                    <PageLink href={pageHref(page - 1)} disabled={page === 1}>
+                      <CaretLeftIcon weight="fill" aria-hidden className="size-4" />
+                      Newer
+                    </PageLink>
+                    <span className="text-sm text-muted-foreground">
+                      {(page - 1) * pageSize + 1}–{(page - 1) * pageSize + rows.length} of {count}
+                    </span>
+                    <PageLink href={pageHref(page + 1)} disabled={page === pages}>
+                      Older
+                      <CaretRightIcon weight="fill" aria-hidden className="size-4" />
+                    </PageLink>
+                  </nav>
+                )}
+              </div>
             )}
           </div>
         </Section>

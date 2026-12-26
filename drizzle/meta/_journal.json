@@ -43,6 +43,13 @@
       "when": 1795360663177,
       "tag": "0005_entity_icons",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795484192242,
+      "tag": "0006_settings_page_size",
+      "breakpoints": true
     }
   ]
 }
