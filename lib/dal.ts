@@ -358,6 +358,27 @@ export function scopedTo(db: Db, userId: string) {
       return { ok: true as const };
     },
 
+    /**
+     * Saves a batch all or nothing: every entry is checked like addTransaction, and one bad entry
+     * writes none of them. `index` says which entry stopped the batch.
+     */
+    addTransactions: async (inputs: unknown) => {
+      if (!Array.isArray(inputs) || inputs.length === 0 || inputs.length > 100)
+        return { ok: false as const, index: 0, tooMany: true as const };
+      const rows: (typeof transactions.$inferInsert)[] = [];
+      // shortcut: checks entry by entry (four queries each), fine at 100 entries; load refs once if batches grow.
+      for (const [index, input] of inputs.entries()) {
+        const cycle = await cycleOn(dateOf(input));
+        const parsed = await check(input, cycle?.id ?? null);
+        if (!parsed.success) return { ok: false as const, index, error: parsed.error };
+        if (!cycle) return { ok: false as const, index, needsCycle: true as const };
+        if (cycle.status === "closed") return { ok: false as const, index, closed: true as const };
+        rows.push({ ...parsed.data, cycleId: cycle.id });
+      }
+      await db.transaction((tx) => tx.insert(transactions).values(rows).onConflictDoNothing({ target: transactions.id }));
+      return { ok: true as const };
+    },
+
     /** Edits a transaction of this user's, moving it to the cycle its (possibly new) date falls in. */
     updateTransaction: async (input: unknown) => {
       const id = (input as { id?: unknown } | null)?.id;

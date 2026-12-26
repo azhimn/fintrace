@@ -259,6 +259,22 @@ describe("Quick Record write path", () => {
     expect([rows[0].sourceEnvelopeId, rows[0].destEnvelopeId]).toEqual([a.unallocated, a.unallocated]);
   });
 
+  it("saves a batch all or nothing", async () => {
+    const a = await ids(alice);
+    const b = await ids(bob);
+    const good = [entry(a, { item: "Batch one" }), entry(a, { item: "Batch two" })];
+    const count = async () =>
+      (await db.select().from(transactions)).filter((t) => t.item.startsWith("Batch")).length;
+
+    const bad = await a.dal.addTransactions([...good, entry(a, { item: "Batch three", sourceAccountId: b.cash })]);
+    expect(bad.ok === false && bad.index).toBe(2);
+    expect(await count()).toBe(0);
+
+    expect(await a.dal.addTransactions(good)).toEqual({ ok: true });
+    expect(await count()).toBe(2);
+    expect(await a.dal.addTransactions([])).toMatchObject({ ok: false, tooMany: true });
+  });
+
   it("refuses another user's Fund and won't let them edit or undo the record", async () => {
     const a = await ids(alice);
     const b = await ids(bob);

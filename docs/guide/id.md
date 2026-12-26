@@ -22,7 +22,7 @@ Untuk mengatur Fund mana yang dihitung bisa dipakai, atau saldo minimum sebuah F
 
 1. Ketuk **Record** di bagian bawah kanan layar mana pun, atau tekan `R` di keyboard.
 2. Ketik nama barang, misalnya "Makan siang". Pilih saran untuk mengisi semua kolom dari catatan sebelumnya.
-3. Ketik jumlahnya. Singkatan bisa dipakai: `50rb` atau `50k` berarti 50.000, `1,5jt` berarti 1.500.000.
+3. Ketik jumlahnya. Singkatan bisa dipakai: `50rb` atau `50k` berarti 50.000, `1,5jt` atau `1,5m` berarti 1.500.000.
 4. Pilih jenisnya: Expense (pengeluaran), Income (pemasukan), Saving (tabungan) atau Transfer.
 5. Periksa **Paid from** (dibayar dari) dan **Paid into** (masuk ke).
 6. Ketuk **Save**.

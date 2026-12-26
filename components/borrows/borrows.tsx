@@ -7,7 +7,7 @@ import { DateField } from "@/components/record/record-form";
 import { fieldClass, labelClass, RowMenu, SlidingPill, useAction } from "@/components/shell/action";
 import { Button } from "@/components/ui/button";
 import { today } from "@/lib/calendar";
-import { formatAmountInput, formatDate, formatMoney, parseAmount } from "@/lib/format";
+import { amountHint, formatAmountInput, formatDate, formatMoney, parseAmount } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type Option = { id: string; name: string };
@@ -29,7 +29,7 @@ export function BorrowForm({ people, funds, budgets }: { people: string[]; funds
   function submit(e: React.FormEvent) {
     e.preventDefault();
     const amount = parseAmount(form.amount);
-    if (!amount) return setError("Enter an amount like 50rb or 1,5jt");
+    if (!amount) return setError(amountHint(form.amount) ?? "Enter an amount like 50rb or 1,5jt");
     run(
       () =>
         addBorrow({

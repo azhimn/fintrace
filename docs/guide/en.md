@@ -20,7 +20,7 @@ To change which Funds count as usable, or a Fund's minimum balance, open **Setti
 
 1. Tap **Record** button at the bottom right of any screen, or press `R` on a keyboard.
 2. Type the item, like "Lunch". Pick a suggestion to fill in everything from last time.
-3. Type the amount. Shorthand works: `50rb` or `50k` is 50.000, `1,5jt` is 1.500.000.
+3. Type the amount. Shorthand works: `50rb` or `50k` is 50.000, `1,5jt` or `1,5m` is 1.500.000.
 4. Pick the type: Expense, Income, Saving or Transfer.
 5. Check **Paid from** and **Paid into**.
 6. Tap **Save**.
