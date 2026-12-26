@@ -8,7 +8,7 @@ import { ScrollThumb } from "@/components/shell/scroll-thumb";
 import { Button } from "@/components/ui/button";
 import { today } from "@/lib/calendar";
 import { lineTotal } from "@/lib/finance";
-import { formatAmountInput, formatDate, formatMoney, formatQuantity, parseAmount } from "@/lib/format";
+import { amountHint, formatAmountInput, formatDate, formatMoney, formatQuantity, parseAmount } from "@/lib/format";
 import { dequeue, enqueue } from "@/lib/offline-queue";
 import { fieldErrors, recordInput, TYPE_LABELS, TYPES, type RecordInput, type RecordType, type Suggestion } from "@/lib/record";
 import type { RecordData } from "@/lib/record-data";
@@ -46,7 +46,7 @@ export type Frequency = (typeof FREQUENCIES)[number];
 /** A plan item as the form takes it: a record plus frequency, with an optional date. */
 export type PlanInput = Omit<Partial<RecordInput>, "date"> & { date?: string | null; frequency?: Frequency; sortNo?: number };
 
-const CATEGORY_KIND = { expense: "expense", income: "income", saving: "saving", transfer: null } as const;
+export const CATEGORY_KIND = { expense: "expense", income: "income", saving: "saving", transfer: null } as const;
 
 const money = (n: number | null | undefined) => (n == null ? "" : formatAmountInput(String(n)));
 
@@ -295,7 +295,7 @@ export function RecordForm({ data, initial, plan, mode = "add", onDone, onClose,
     if (!parsed.success) {
       const fields = fieldErrors(parsed.error);
       if (!Number.isFinite(input.amount)) {
-        fields.amount = state.amount.trim() ? "Use an amount like 18.000, 50rb or 1,5jt" : "Enter an amount";
+        fields.amount = state.amount.trim() ? (amountHint(state.amount) ?? "Use an amount like 18.000, 50rb or 1,5jt") : "Enter an amount";
       }
       if (!Number.isFinite(input.discount)) fields.discount = "Use an amount like 5.000 or 5rb";
       setErrors(fields);
@@ -439,7 +439,7 @@ export function RecordForm({ data, initial, plan, mode = "add", onDone, onClose,
                         className="figure h-14 min-w-0 flex-1 bg-transparent text-[2.5rem] font-semibold tracking-tight outline-none placeholder:text-amount-placeholder"
                       />
                     </div>
-                    <div className="mt-1 flex gap-2">
+                    <div className="mt-1 flex flex-wrap gap-2">
                       {["00", "000"].map((zeros) => (
                         <button
                           key={zeros}
@@ -473,7 +473,7 @@ export function RecordForm({ data, initial, plan, mode = "add", onDone, onClose,
                           {suffix}
                         </button>
                       ))}
-                      {showTotal && <span className="figure ml-auto self-center text-sm text-kraft-ink">Total {formatMoney(total)}</span>}
+                      {showTotal && <span className="figure ml-auto self-center text-sm whitespace-nowrap text-kraft-ink">Total {formatMoney(total)}</span>}
                     </div>
                     {err("amount")}
                   </div>
@@ -861,7 +861,8 @@ function FundChips({
   error?: string;
 }) {
   return (
-    <fieldset>
+    // min-w-0: a fieldset defaults to min-content width, so the scrolling chip row would widen the page.
+    <fieldset className="min-w-0">
       <legend className={cn(labelClass, "mb-2")}>{legend}</legend>
       <div className="-mx-5 flex gap-2 overflow-x-auto px-5 [scrollbar-width:none] lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0">
         {funds.map((a) => (

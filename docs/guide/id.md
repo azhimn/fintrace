@@ -22,7 +22,7 @@ Untuk mengatur Fund mana yang dihitung bisa dipakai, atau saldo minimum sebuah F
 
 1. Ketuk **Record** di bagian bawah kanan layar mana pun, atau tekan `R` di keyboard.
 2. Ketik nama barang, misalnya "Makan siang". Pilih saran untuk mengisi semua kolom dari catatan sebelumnya.
-3. Ketik jumlahnya. Singkatan bisa dipakai: `50rb` atau `50k` berarti 50.000, `1,5jt` berarti 1.500.000.
+3. Ketik jumlahnya. Singkatan bisa dipakai: `50rb` atau `50k` berarti 50.000, `1,5jt` atau `1,5m` berarti 1.500.000.
 4. Pilih jenisnya: Expense (pengeluaran), Income (pemasukan), Saving (tabungan) atau Transfer.
 5. Periksa **Paid from** (dibayar dari) dan **Paid into** (masuk ke).
 6. Ketuk **Save**.
@@ -40,6 +40,37 @@ Di bawah kolom nama barang, **Record again** menampilkan barang terakhir. Ketuk 
 ### Saat offline
 
 Tanpa koneksi, catatan disimpan di ponsel dan dikirim begitu kamu online lagi.
+
+## Catat beberapa sekaligus
+
+Cocok untuk satu struk belanja, atau pengeluaran beberapa hari sekaligus. Fitur ini butuh layar lebar, misalnya laptop.
+
+1. Buka **Transactions** lalu ketuk **Batch** di baris isian cepat.
+2. Atur tanggal dan Fund bawaan. Semua baris memakainya.
+3. Isi satu baris per catatan: jenis, nama barang, jumlah, dan kategori atau Budget kalau perlu. Fund tiap baris bisa diganti.
+4. Tekan `Enter` di baris terakhir untuk menambah baris.
+5. Periksa totalnya di bawah, lalu ketuk **Save all**.
+
+Semua baris disimpan bersamaan, atau tidak sama sekali kalau ada yang salah. Pesannya menyebut baris yang perlu diperbaiki. **Undo** di notifikasi menghapus seluruh batch.
+
+### Tempel daftar
+
+Ketuk **Paste** lalu tulis satu catatan per baris, misalnya `Nasi goreng 25rb` atau `-15k mama lika`. Jumlah boleh di depan atau di belakang nama barang.
+
+Tambahkan kategori, Budget dan Fund setelah jumlah, dipisah `;` atau tab: `Kopi; 18k; Coffee; Meal; Cash`. Daftar yang disalin dari spreadsheet langsung bisa dipakai.
+
+Awali baris dengan tanda untuk menentukan jenisnya:
+
+- `-` atau tanpa tanda: Expense
+- `+`: Income, misalnya `+Gaji 5jt`
+- `~`: Saving
+- `=`: Transfer
+
+Transfer berisi Fund, bukan kategori. `=Top up; 100k; Gopay` memindahkan uang dari Fund bawaan ke Gopay. `=Pindah; 1jt; Jago; Cash` memindahkannya dari Jago ke Cash.
+
+Nama Fund, kategori dan Budget dicocokkan dengan milikmu, jadi `Mael` tetap ketemu Meal. Nama yang ditebak atau tidak dikenal diberi warna, jadi periksa dulu sebelum menyimpan. Fund yang tidak dikenal harus dipilih manual. Kategori atau Budget yang tidak dikenal disimpan kosong. Tempelan tidak pernah membuat nama baru.
+
+Jumlah memakai koma untuk desimal: `30,08k`, bukan `30.08k`. Aplikasi menyarankan perbaikannya kalau kamu mengetik titik.
 
 ## Isi Budget
 
@@ -92,7 +123,11 @@ Menutup siklus menguncinya. Saldo setiap Fund dan Budget dibawa ke siklus baru, 
 
 ### Borrows
 
-Catat uang yang kamu pinjamkan atau pinjam di **Borrows**. Pilih **Money out** untuk meminjamkan atau membayar kembali, dan **Money in** untuk meminjam atau menerima pembayaran kembali. Setiap orang menunjukkan sisa utangnya.
+Catat uang yang kamu pinjamkan atau pinjam di **Borrows**. Pilih **Money out** untuk meminjamkan, membayarkan tagihan seseorang, atau membayar kembali. Pilih **Money in** untuk meminjam atau menerima pembayaran kembali. Setiap orang menunjukkan sisa utangnya.
+
+Pilih **Fund** dan uangnya langsung keluar dari atau masuk ke Fund itu, dari atau ke Budget yang kamu pilih (Unallocated kalau tidak dipilih). Uang ini tidak dihitung sebagai pengeluaran atau pemasukan. Biarkan Fund di **None** kalau hanya ingin mencatat utangnya.
+
+Saat seseorang membayar kembali, fintrace mengembalikan uangnya ke Budget asal pinjaman, mulai dari pinjaman paling lama. Kamu bisa mengubah jumlahnya sebelum menyimpan. Catatan ini muncul di Transactions sebagai **Borrows**. Untuk mengubahnya, hapus pinjamannya lalu tambahkan lagi.
 
 ### Wishlist
 

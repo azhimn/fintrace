@@ -4,12 +4,13 @@ import { CheckCircleIcon } from "@phosphor-icons/react";
 import { useId, useRef, useState } from "react";
 import { deleteRecord, saveRecord } from "@/app/(app)/actions";
 import { ItemCombobox } from "@/components/record/item-combobox";
+import { BatchEntry } from "@/components/transactions/batch-entry";
 import { blank, fromInput, toInput, useFunds, withType, type State } from "@/components/record/record-form";
 import { useRecord } from "@/components/record/record-provider";
 import { toasts } from "@/components/record/toast";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tip";
-import { formatAmountInput, formatMoney } from "@/lib/format";
+import { amountHint, formatAmountInput, formatMoney } from "@/lib/format";
 import { lineTotal } from "@/lib/finance";
 import { fieldErrors, recordInput, TYPE_LABELS, TYPES, type RecordType, type Suggestion } from "@/lib/record";
 import { matchesShortcut } from "@/lib/shortcuts";
@@ -28,6 +29,7 @@ export function QuickEntry() {
   const [state, setState] = useState<State>(() => blank(funds));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [batch, setBatch] = useState(false);
   const itemRef = useRef<HTMLInputElement>(null);
   const uid = useId();
   const fid = (name: string) => `${uid}-${name}`;
@@ -54,7 +56,7 @@ export function QuickEntry() {
     const parsed = recordInput.safeParse(input);
     if (!parsed.success) {
       const fields = fieldErrors(parsed.error);
-      if (!Number.isFinite(input.amount)) fields.amount = state.amount.trim() ? "Use 18.000, 50rb or 1,5jt" : "Enter an amount";
+      if (!Number.isFinite(input.amount)) fields.amount = state.amount.trim() ? (amountHint(state.amount) ?? "Use 18.000, 50rb or 1,5jt") : "Enter an amount";
       setErrors(fields);
       return;
     }
@@ -117,6 +119,7 @@ export function QuickEntry() {
   };
 
   const message = errors.form || Object.values(errors).find(Boolean);
+  if (batch) return <BatchEntry onClose={() => setBatch(false)} />;
 
   return (
     <form
@@ -134,7 +137,7 @@ export function QuickEntry() {
       }}
       className="hidden rounded-panel bg-panel p-3 lg:block"
     >
-      <div className="grid grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto_auto] items-center gap-2">
+      <div className="grid grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto_auto_auto] items-center gap-2">
         <ItemCombobox
           id={fid("item")}
           compact
@@ -176,6 +179,9 @@ export function QuickEntry() {
         />
         <Button type="button" variant="ghost" onClick={more} className="h-11 px-3 text-[0.9375rem] text-muted-foreground">
           More
+        </Button>
+        <Button type="button" variant="ghost" onClick={() => setBatch(true)} className="h-11 px-3 text-[0.9375rem] text-muted-foreground">
+          Batch
         </Button>
         <Tip label="Save">
           <Button type="submit" disabled={busy} className="size-11 px-0">

@@ -1,0 +1,2 @@
+ALTER TABLE "settings" ADD COLUMN "page_size" smallint DEFAULT 50 NOT NULL;--> statement-breakpoint
+ALTER TABLE "settings" ADD CONSTRAINT "settings_page_size_range" CHECK ("settings"."page_size" between 1 and 500);

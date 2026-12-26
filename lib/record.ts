@@ -4,6 +4,8 @@ import { lineTotal } from "./finance";
 
 export const TYPES = ["expense", "income", "transfer", "saving"] as const;
 export type RecordType = (typeof TYPES)[number];
+/** How many records a Transactions page can hold; the user picks one, 50 until they do. */
+export const PAGE_SIZES = [25, 50, 100, 200] as const;
 export const TYPE_LABELS: Record<RecordType, string> = {
   expense: "Expense",
   income: "Income",

@@ -7,29 +7,67 @@ import { DateField } from "@/components/record/record-form";
 import { fieldClass, labelClass, RowMenu, SlidingPill, useAction } from "@/components/shell/action";
 import { Button } from "@/components/ui/button";
 import { today } from "@/lib/calendar";
-import { formatAmountInput, formatDate, formatMoney, parseAmount } from "@/lib/format";
+import { paybackOf, repaySplit } from "@/lib/finance";
+import { amountHint, formatAmountInput, formatDate, formatMoney, parseAmount } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type Option = { id: string; name: string };
-export type BorrowRow = { id: string; item: string; amount: number; date: string; fund: string | null };
+type Loan = { amount: number; date: string; envelopeId: string | null };
+export type BorrowRow = {
+  id: string;
+  item: string;
+  amount: number;
+  date: string;
+  fund: string | null;
+  fundId: string | null;
+  envelopeId: string | null;
+};
 
 const DIRECTIONS = [
-  { value: "out", label: "Money out", hint: "Lent, or paid back" },
+  { value: "out", label: "Money out", hint: "Lent, paid for them, or paid back" },
   { value: "in", label: "Money in", hint: "Borrowed, or got paid back" },
 ] as const;
 
-/** Adds a borrow row. Positive when money went out to the person, negative when it came in. */
-export function BorrowForm({ people, funds, budgets }: { people: string[]; funds: Option[]; budgets: Option[] }) {
+/**
+ * Adds a borrow row: positive when money went out to the person, negative when it came in. With a
+ * Fund it also moves the money; a repayment goes back over the Budgets it was lent from.
+ */
+export function BorrowForm({
+  people,
+  funds,
+  budgets,
+  open,
+}: {
+  people: string[];
+  funds: Option[];
+  budgets: (Option & { isSystem: boolean })[];
+  /** Open rows per person who owes you, for splitting a repayment. */
+  open: Record<string, Loan[]>;
+}) {
   const blank = { person: "", direction: "out" as "out" | "in", item: "", amount: "", date: today(), fund: "", budget: "" };
   const [form, setForm] = useState(blank);
+  // Split amounts the user typed over the suggestion, by Budget; cleared when the suggestion changes.
+  const [edits, setEdits] = useState<Record<string, string>>({});
   const { run, pending, alert, setError } = useAction();
   const uid = useId();
-  const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => {
+    setForm((f) => ({ ...f, [k]: v }));
+    if (k === "person" || k === "amount" || k === "direction") setEdits({});
+  };
+  const names = new Map(budgets.map((b) => [b.id, b.name]));
+  const unallocated = budgets.find((b) => b.isSystem)?.id ?? null;
+  const loans = open[form.person.trim()];
+  const repaying = form.direction === "in" && !!form.fund && !!loans;
+  const amount = parseAmount(form.amount) ?? 0;
+  const splits = repaying && amount > 0 ? repaySplit(loans, amount).map((x) => ({ ...x, envelopeId: x.envelopeId ?? unallocated })) : [];
+  const splitAmount = (x: (typeof splits)[number]) => (edits[x.envelopeId ?? ""] !== undefined ? (parseAmount(edits[x.envelopeId ?? ""]) ?? 0) : x.amount);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    const amount = parseAmount(form.amount);
-    if (!amount) return setError("Enter an amount like 50rb or 1,5jt");
+    if (!amount) return setError(amountHint(form.amount) ?? "Enter an amount like 50rb or 1,5jt");
+    const chosen = splits.map((x) => ({ envelopeId: x.envelopeId, amount: splitAmount(x) })).filter((x) => x.amount > 0);
+    if (splits.length && chosen.reduce((s, x) => s + x.amount, 0) !== amount)
+      return setError(`The Budget amounts add up to ${formatMoney(chosen.reduce((s, x) => s + x.amount, 0))}, not ${formatMoney(amount)}`);
     run(
       () =>
         addBorrow({
@@ -40,6 +78,7 @@ export function BorrowForm({ people, funds, budgets }: { people: string[]; funds
           date: form.date,
           sourceAccountId: form.fund || null,
           envelopeId: form.budget || null,
+          ...(chosen.length ? { splits: chosen } : {}),
         }),
       `Saved for ${form.person.trim()}`,
       () => setForm({ ...blank, date: form.date }),
@@ -106,9 +145,9 @@ export function BorrowForm({ people, funds, budgets }: { people: string[]; funds
         <DateField id={`${uid}-date`} value={form.date} onChange={(v) => set("date", v)} />
       </div>
       <label className={labelClass}>
-        Fund, for reference
+        Fund
         <select value={form.fund} onChange={(e) => set("fund", e.target.value)} className={fieldClass}>
-          <option value="">None</option>
+          <option value="">None, tally only</option>
           {funds.map((f) => (
             <option key={f.id} value={f.id}>
               {f.name}
@@ -116,24 +155,53 @@ export function BorrowForm({ people, funds, budgets }: { people: string[]; funds
           ))}
         </select>
       </label>
-      <label className={labelClass}>
-        Budget, for reference
-        <select value={form.budget} onChange={(e) => set("budget", e.target.value)} className={fieldClass}>
-          <option value="">None</option>
-          {budgets.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-        </select>
-      </label>
+      {repaying ? (
+        <fieldset className="col-span-2">
+          <legend className="mb-2 text-[0.8125rem] font-medium text-muted-foreground">Back into, oldest loan first</legend>
+          {splits.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Enter the amount to see where it goes.</p>
+          ) : (
+            <ul className="flex flex-col gap-2">
+              {splits.map((x) => (
+                <li key={x.envelopeId ?? ""} className="flex items-center justify-between gap-3">
+                  <label htmlFor={`${uid}-split-${x.envelopeId}`} className="min-w-0 text-[0.9375rem]">
+                    {names.get(x.envelopeId ?? "") ?? "Unallocated"}
+                  </label>
+                  <input
+                    id={`${uid}-split-${x.envelopeId}`}
+                    value={edits[x.envelopeId ?? ""] ?? formatAmountInput(String(x.amount))}
+                    onChange={(e) => setEdits((m) => ({ ...m, [x.envelopeId ?? ""]: formatAmountInput(e.target.value) }))}
+                    inputMode="numeric"
+                    autoComplete="off"
+                    className={cn(fieldClass, "figure w-40")}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </fieldset>
+      ) : (
+        <label className={labelClass}>
+          {form.direction === "out" ? "From Budget" : "Into Budget"}
+          <select value={form.budget} onChange={(e) => set("budget", e.target.value)} disabled={!form.fund} className={fieldClass}>
+            <option value="">Unallocated</option>
+            {budgets
+              .filter((b) => !b.isSystem)
+              .map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+          </select>
+        </label>
+      )}
       {alert && <div className="col-span-2">{alert}</div>}
       <Button type="submit" size="lg" disabled={pending} className="col-span-2">
         <CheckCircleIcon weight="fill" aria-hidden className="size-5" />
         Save
       </Button>
       <p className="col-span-2 text-xs text-muted-foreground">
-        This only keeps the tally. If money left or reached a Fund, record that too, so its balance stays right.
+        With a Fund, the money leaves or reaches it here. It isn&apos;t counted as spending or income.
       </p>
     </form>
   );
@@ -179,6 +247,12 @@ export function PersonGroup({ person, net, rows, settled }: { person: string; ne
                 <span className={cn("block text-xs", net < 0 ? "text-destructive" : "text-muted-foreground")}>{phrase(net)}</span>
               </span>
             )}
+            {net === 0 && !settled && (
+              <span className="text-right">
+                <span className="block text-[0.9375rem]">Even</span>
+                <span className="block text-xs text-muted-foreground">Ready to settle</span>
+              </span>
+            )}
             <CaretDownIcon
               weight="fill"
               aria-hidden
@@ -186,11 +260,6 @@ export function PersonGroup({ person, net, rows, settled }: { person: string; ne
             />
           </span>
         </button>
-        {net === 0 && !settled && (
-          <Button variant="secondary" disabled={pending} onClick={() => run(() => settleBorrows(person), `Settled with ${person}`)} className="h-11 px-4 text-[0.9375rem]">
-            Mark settled
-          </Button>
-        )}
       </div>
       {/* Always rendered so it can grow and shrink; inert while closed so nothing in it takes focus. */}
       <div
@@ -202,10 +271,24 @@ export function PersonGroup({ person, net, rows, settled }: { person: string; ne
         )}
       >
         <div className="min-h-0 overflow-hidden">
-          {net === 0 && !settled && <p className="px-4 text-xs text-muted-foreground">You&apos;re even. Settling moves these rows to history.</p>}
+          {net === 0 && !settled && (
+            <div className="mx-4 mt-2 mb-1 flex items-center justify-between gap-3 rounded-field bg-field py-2 pr-2 pl-3">
+              <p className="text-sm text-muted-foreground">You&apos;re even. Settling moves these rows to history.</p>
+              <Button disabled={pending} onClick={() => run(() => settleBorrows(person), `Settled with ${person}`)} className="h-11 shrink-0 px-4 text-[0.9375rem]">
+                <CheckCircleIcon weight="fill" aria-hidden className="size-5" />
+                Mark settled
+              </Button>
+            </div>
+          )}
           <ul className="pb-1">
             {shown.map((r) => (
-              <BorrowLine key={r.id} row={r} muted={settled} />
+              <BorrowLine
+                key={r.id}
+                row={r}
+                muted={settled}
+                // Only rows on the side of what's still owed can be paid back, and never past the balance.
+                payback={!settled && Math.sign(r.amount) === Math.sign(net) ? { person, max: Math.abs(net) } : undefined}
+              />
             ))}
           </ul>
           {rows.length > RECENT && (
@@ -224,11 +307,15 @@ export function PersonGroup({ person, net, rows, settled }: { person: string; ne
   );
 }
 
-export function BorrowLine({ row, muted }: { row: BorrowRow; muted?: boolean }) {
-  const { run } = useAction();
+export function BorrowLine({ row, muted, payback }: { row: BorrowRow; muted?: boolean; payback?: { person: string; max: number } }) {
+  const { run, alert } = useAction();
   const out = row.amount > 0;
+  const payBack = (p: { person: string; max: number }) => {
+    const input = paybackOf(row, p.person, p.max);
+    run(() => addBorrow({ ...input, date: today() }), `${formatMoney(input.amount)} paid back`);
+  };
   return (
-    <li className="flex items-center justify-between gap-2 py-0.5 pr-1 pl-4">
+    <li className="flex flex-wrap items-center justify-between gap-x-2 py-0.5 pr-1 pl-4">
       <span className="flex min-w-0 items-center gap-3 py-1.5">
         {/* Direction at a glance: apricot ↗ when money left you, mint ↙ when it came back. */}
         <span
@@ -253,9 +340,13 @@ export function BorrowLine({ row, muted }: { row: BorrowRow; muted?: boolean }) 
         <span className={cn("figure text-[0.9375rem]", muted && "text-muted-foreground")}>{formatMoney(Math.abs(row.amount))}</span>
         <RowMenu
           label={`Actions for ${row.item}`}
-          actions={[{ label: "Delete", destructive: true, onClick: () => run(() => deleteBorrow(row.id), `Deleted ${row.item}`) }]}
+          actions={[
+            ...(payback ? [{ label: "Paid back", onClick: () => payBack(payback) }] : []),
+            { label: "Delete", destructive: true, onClick: () => run(() => deleteBorrow(row.id), `Deleted ${row.item}`) },
+          ]}
         />
       </span>
+      {alert && <div className="basis-full pr-3 pb-2">{alert}</div>}
     </li>
   );
 }

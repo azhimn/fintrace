@@ -20,7 +20,7 @@ import { lineTotal, pairBalances } from "./finance";
 import { HUES, nextHue } from "./hue";
 import { ICON_KEYS } from "./icons";
 import { bindingProblem, DEFAULT_SHORTCUTS, shortcutConflicts, type ShortcutAction } from "./shortcuts";
-import { recordSchema, TYPES, type RecordInput } from "./record";
+import { PAGE_SIZES, recordSchema, TYPES, type RecordInput } from "./record";
 
 // ilike needs its wildcards escaped so a typed % or _ matches itself.
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, "\\$&");
@@ -76,6 +76,12 @@ export const borrowInput = z.object({
   date: z.iso.date(),
   sourceAccountId: z.uuid().nullish(),
   envelopeId: z.uuid().nullish(),
+  /** Money in only: how it goes back over Budgets (null = Unallocated). Defaults to all in envelopeId. */
+  splits: z
+    .array(z.object({ envelopeId: z.uuid().nullable(), amount: z.number().int().positive().max(MONEY) }))
+    .min(1)
+    .max(20)
+    .optional(),
 });
 
 export const wishInput = z
@@ -137,6 +143,38 @@ export function scopedTo(db: Db, userId: string) {
   const ownedCycles = db.select({ id: cycles.id }).from(cycles).where(eq(cycles.userId, userId));
   const ownedCategories = db.select({ id: categories.id }).from(categories).where(eq(categories.userId, userId));
   const ownTransactions = and(inArray(transactions.cycleId, ownedCycles), eq(transactions.isOpening, false));
+  // The Transactions screen's filters as one condition, always kept to this user's cycles.
+  const matching = (f: TransactionFilters) => {
+    const where: (SQL | undefined)[] = [inArray(transactions.cycleId, ownedCycles)];
+    if (f.cycle && f.cycle !== "all") where.push(eq(transactions.cycleId, f.cycle));
+    if (f.from) where.push(gte(transactions.date, f.from));
+    if (f.to) where.push(lte(transactions.date, f.to));
+    if (f.type) where.push(eq(transactions.type, f.type));
+    if (f.fund) where.push(or(eq(transactions.sourceAccountId, f.fund), eq(transactions.destAccountId, f.fund)));
+    if (f.budget) where.push(or(eq(transactions.sourceEnvelopeId, f.budget), eq(transactions.destEnvelopeId, f.budget)));
+    if (f.sub) where.push(eq(transactions.subcategoryId, f.sub));
+    if (f.category) {
+      const subs = db
+        .select({ id: subcategories.id })
+        .from(subcategories)
+        .where(and(eq(subcategories.categoryId, f.category), inArray(subcategories.categoryId, ownedCategories)));
+      where.push(inArray(transactions.subcategoryId, subs));
+    }
+    if (f.class === "none") where.push(isNull(transactions.classification));
+    else if (f.class) where.push(eq(transactions.classification, f.class));
+    if (f.tag) where.push(sql`${f.tag} = any(${transactions.tags})`);
+    if (f.q) {
+      const like = `%${escapeLike(f.q)}%`;
+      where.push(
+        or(
+          sql`${transactions.item} ilike ${like}`,
+          sql`${transactions.location} ilike ${like}`,
+          sql`${transactions.note} ilike ${like}`,
+        ),
+      );
+    }
+    return and(...where);
+  };
 
   const cycleOn = async (date: string) =>
     (
@@ -171,7 +209,7 @@ export function scopedTo(db: Db, userId: string) {
 
   const isId = (id: unknown): id is string => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id);
 
-  /** One of this user's own (non-opening) transactions with its cycle's status. */
+  /** One of this user's own transactions with its cycle's status; opening rows and borrow money excluded. */
   const ownRow = async (id: unknown) =>
     isId(id)
       ? (
@@ -179,7 +217,9 @@ export function scopedTo(db: Db, userId: string) {
             .select({ id: transactions.id, status: cycles.status })
             .from(transactions)
             .innerJoin(cycles, eq(cycles.id, transactions.cycleId))
-            .where(and(eq(transactions.id, id), eq(cycles.userId, userId), eq(transactions.isOpening, false)))
+            .where(
+              and(eq(transactions.id, id), eq(cycles.userId, userId), eq(transactions.isOpening, false), isNull(transactions.borrowId)),
+            )
         )[0]
       : undefined;
 
@@ -234,11 +274,12 @@ export function scopedTo(db: Db, userId: string) {
         .where(and(eq(transactions.cycleId, cycleId), inArray(transactions.cycleId, ownedCycles)))
         .orderBy(asc(transactions.date), asc(transactions.createdAt)),
     /** Newest first across all cycles, opening rows left out. */
+    /** The latest records Overview can edit, so borrow money (managed on Borrows) is left out. */
     recentTransactions: (limit: number) =>
       db
         .select()
         .from(transactions)
-        .where(ownTransactions)
+        .where(and(ownTransactions, isNull(transactions.borrowId)))
         .orderBy(desc(transactions.date), desc(transactions.createdAt))
         .limit(limit),
     /** How often each account was a source and a destination, to put the most used chips first. */
@@ -326,6 +367,27 @@ export function scopedTo(db: Db, userId: string) {
       return { ok: true as const };
     },
 
+    /**
+     * Saves a batch all or nothing: every entry is checked like addTransaction, and one bad entry
+     * writes none of them. `index` says which entry stopped the batch.
+     */
+    addTransactions: async (inputs: unknown) => {
+      if (!Array.isArray(inputs) || inputs.length === 0 || inputs.length > 100)
+        return { ok: false as const, index: 0, tooMany: true as const };
+      const rows: (typeof transactions.$inferInsert)[] = [];
+      // shortcut: checks entry by entry (four queries each), fine at 100 entries; load refs once if batches grow.
+      for (const [index, input] of inputs.entries()) {
+        const cycle = await cycleOn(dateOf(input));
+        const parsed = await check(input, cycle?.id ?? null);
+        if (!parsed.success) return { ok: false as const, index, error: parsed.error };
+        if (!cycle) return { ok: false as const, index, needsCycle: true as const };
+        if (cycle.status === "closed") return { ok: false as const, index, closed: true as const };
+        rows.push({ ...parsed.data, cycleId: cycle.id });
+      }
+      await db.transaction((tx) => tx.insert(transactions).values(rows).onConflictDoNothing({ target: transactions.id }));
+      return { ok: true as const };
+    },
+
     /** Edits a transaction of this user's, moving it to the cycle its (possibly new) date falls in. */
     updateTransaction: async (input: unknown) => {
       const id = (input as { id?: unknown } | null)?.id;
@@ -396,46 +458,28 @@ export function scopedTo(db: Db, userId: string) {
       });
     },
 
-    /**
-     * Transactions matching the Transactions screen's filters, newest first, opening rows included.
-     * With `limit`, returns one more row than it so the caller can tell the list was cut; without,
-     * every match (the Transactions screen pages them itself, so its totals cover them all).
-     */
-    searchTransactions: (f: TransactionFilters, limit?: number) => {
-      const where: (SQL | undefined)[] = [inArray(transactions.cycleId, ownedCycles)];
-      if (f.cycle && f.cycle !== "all") where.push(eq(transactions.cycleId, f.cycle));
-      if (f.from) where.push(gte(transactions.date, f.from));
-      if (f.to) where.push(lte(transactions.date, f.to));
-      if (f.type) where.push(eq(transactions.type, f.type));
-      if (f.fund) where.push(or(eq(transactions.sourceAccountId, f.fund), eq(transactions.destAccountId, f.fund)));
-      if (f.budget) where.push(or(eq(transactions.sourceEnvelopeId, f.budget), eq(transactions.destEnvelopeId, f.budget)));
-      if (f.sub) where.push(eq(transactions.subcategoryId, f.sub));
-      if (f.category) {
-        const subs = db
-          .select({ id: subcategories.id })
-          .from(subcategories)
-          .where(and(eq(subcategories.categoryId, f.category), inArray(subcategories.categoryId, ownedCategories)));
-        where.push(inArray(transactions.subcategoryId, subs));
-      }
-      if (f.class === "none") where.push(isNull(transactions.classification));
-      else if (f.class) where.push(eq(transactions.classification, f.class));
-      if (f.tag) where.push(sql`${f.tag} = any(${transactions.tags})`);
-      if (f.q) {
-        const like = `%${escapeLike(f.q)}%`;
-        where.push(
-          or(
-            sql`${transactions.item} ilike ${like}`,
-            sql`${transactions.location} ilike ${like}`,
-            sql`${transactions.note} ilike ${like}`,
-          ),
-        );
-      }
-      const query = db
+    /** One page of the transactions matching the Transactions screen's filters, newest first, opening rows included. */
+    searchTransactions: (f: TransactionFilters, limit: number, offset = 0) =>
+      db
         .select()
         .from(transactions)
-        .where(and(...where))
-        .orderBy(desc(transactions.date), desc(transactions.createdAt));
-      return limit === undefined ? query : query.limit(limit + 1);
+        .where(matching(f))
+        .orderBy(desc(transactions.date), desc(transactions.createdAt), desc(transactions.id))
+        .limit(limit)
+        .offset(offset),
+
+    /** Count, spending and income over every match of the filters, so totals cover more than the page shown. */
+    summarizeTransactions: async (f: TransactionFilters) => {
+      const real = sql`not ${transactions.isOpening} and ${transactions.borrowId} is null`;
+      const [row] = await db
+        .select({
+          count: count(),
+          spent: sql<string>`coalesce(sum(${transactions.total}) filter (where ${real} and ${transactions.type} in ('expense', 'saving')), 0)`,
+          income: sql<string>`coalesce(sum(${transactions.total}) filter (where ${real} and ${transactions.type} = 'income'), 0)`,
+        })
+        .from(transactions)
+        .where(matching(f));
+      return { count: row.count, spent: Number(row.spent), income: Number(row.income) };
     },
 
     /** Every tag this user has used, for the tag filter. */
@@ -701,23 +745,9 @@ export function scopedTo(db: Db, userId: string) {
       const parsed = borrowInput.safeParse(input);
       if (!parsed.success) return problem(parsed.error);
       const b = parsed.data;
-      if (b.sourceAccountId) {
-        const [own] = await db
-          .select({ id: accounts.id })
-          .from(accounts)
-          .where(and(eq(accounts.id, b.sourceAccountId), eq(accounts.userId, userId)));
-        if (!own) return "Pick one of your Funds";
-      }
-      if (b.envelopeId) {
-        const [own] = await db
-          .select({ id: envelopes.id })
-          .from(envelopes)
-          .where(and(eq(envelopes.id, b.envelopeId), eq(envelopes.userId, userId)));
-        if (!own) return "Pick one of your Budgets";
-      }
       // SPEC section 2: positive when money went out to them, negative when it came back or was borrowed.
       const out = b.direction === "out";
-      await db.insert(borrows).values({
+      const row = {
         userId,
         lender: out ? SELF : b.person,
         lendee: out ? b.person : SELF,
@@ -726,6 +756,57 @@ export function scopedTo(db: Db, userId: string) {
         date: b.date,
         sourceAccountId: b.sourceAccountId ?? null,
         envelopeId: b.envelopeId ?? null,
+      };
+      // No Fund: a tally only, as before.
+      if (!b.sourceAccountId) {
+        if (b.envelopeId) {
+          const [own] = await db
+            .select({ id: envelopes.id })
+            .from(envelopes)
+            .where(and(eq(envelopes.id, b.envelopeId), eq(envelopes.userId, userId)));
+          if (!own) return "Pick one of your Budgets";
+        }
+        await db.insert(borrows).values(row);
+        return null;
+      }
+
+      const cycle = await cycleOn(b.date);
+      if (!cycle) return "No cycle holds that date yet. Record one entry for it first.";
+      if (cycle.status === "closed") return "That date is in a closed cycle. Pick a date in the open one.";
+      const [external] = await db
+        .select({ id: accounts.id })
+        .from(accounts)
+        .where(and(eq(accounts.userId, userId), eq(accounts.kind, "external")));
+      if (!external) return "The External Fund is missing";
+      const splits = out ? [{ envelopeId: b.envelopeId ?? null, amount: b.amount }] : (b.splits ?? [{ envelopeId: b.envelopeId ?? null, amount: b.amount }]);
+      if (splits.reduce((s, x) => s + x.amount, 0) !== b.amount) return "The Budget amounts must add up to the amount";
+
+      const records: (typeof transactions.$inferInsert)[] = [];
+      for (const split of splits) {
+        const checked = await check(
+          {
+            id: crypto.randomUUID(),
+            item: b.item,
+            type: out ? "expense" : "income",
+            sourceAccountId: out ? b.sourceAccountId : external.id,
+            destAccountId: out ? external.id : b.sourceAccountId,
+            amount: split.amount,
+            date: b.date,
+            [out ? "sourceEnvelopeId" : "destEnvelopeId"]: split.envelopeId,
+            note: `${out ? "To" : "From"} ${b.person}`,
+          },
+          cycle.id,
+        );
+        if (!checked.success) return problem(checked.error);
+        records.push({ ...checked.data, cycleId: cycle.id });
+      }
+      await db.transaction(async (tx) => {
+        // Money out remembers the Budget it really left, Unallocated included, for repaySplit.
+        const [saved] = await tx
+          .insert(borrows)
+          .values({ ...row, envelopeId: out ? records[0].sourceEnvelopeId : row.envelopeId })
+          .returning({ id: borrows.id });
+        await tx.insert(transactions).values(records.map((r) => ({ ...r, borrowId: saved.id })));
       });
       return null;
     },
@@ -747,10 +828,18 @@ export function scopedTo(db: Db, userId: string) {
       });
     },
 
-    deleteBorrow: async (id: string) =>
-      isId(id) &&
-      (await db.delete(borrows).where(and(eq(borrows.id, id), eq(borrows.userId, userId))).returning({ id: borrows.id }))
-        .length > 0,
+    /** Removes a borrow and the money records it made (cascade), unless one sits in a closed cycle. */
+    deleteBorrow: async (id: string) => {
+      if (!isId(id)) return false;
+      const [locked] = await db
+        .select({ id: transactions.id })
+        .from(transactions)
+        .innerJoin(cycles, eq(cycles.id, transactions.cycleId))
+        .where(and(eq(transactions.borrowId, id), eq(cycles.status, "closed")));
+      if (locked) return false;
+      return (await db.delete(borrows).where(and(eq(borrows.id, id), eq(borrows.userId, userId))).returning({ id: borrows.id }))
+        .length > 0;
+    },
 
     wishlist: () =>
       db
@@ -938,6 +1027,13 @@ export function scopedTo(db: Db, userId: string) {
         .insert(settings)
         .values({ userId, defaultPayDay: parsed.data })
         .onConflictDoUpdate({ target: settings.userId, set: { defaultPayDay: parsed.data } });
+      return null;
+    },
+
+    setPageSize: async (size: unknown) => {
+      if (!PAGE_SIZES.includes(size as (typeof PAGE_SIZES)[number])) return "Pick one of the page sizes";
+      const pageSize = size as number;
+      await db.insert(settings).values({ userId, pageSize }).onConflictDoUpdate({ target: settings.userId, set: { pageSize } });
       return null;
     },
 

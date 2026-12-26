@@ -58,6 +58,24 @@ export async function startCycleAndSave(start: string, input: unknown, mode: "ad
   return saveRecord(input, mode);
 }
 
+export type BatchResult = { ok: true } | { ok: false; error: string; index?: number; fields?: Record<string, string> };
+
+/** Saves several new records at once, or none of them; `index` points at the entry to fix. */
+export async function saveRecords(inputs: unknown): Promise<BatchResult> {
+  const outcome = await (await getDal()).addTransactions(inputs);
+  if (outcome.ok) {
+    refresh();
+    return { ok: true };
+  }
+  const { index } = outcome;
+  if ("tooMany" in outcome) return { ok: false, error: "Save between 1 and 100 rows at a time." };
+  if ("closed" in outcome) return { ok: false, index, error: "That date is in a closed cycle. Pick a date in the open one." };
+  if ("needsCycle" in outcome)
+    return { ok: false, index, error: "No cycle holds that date yet. Record one entry for it first, then batch the rest." };
+  const fields = fieldErrors(outcome.error);
+  return { ok: false, index, fields, error: `Row ${index + 1}: ${Object.values(fields)[0] ?? "check the highlighted fields"}` };
+}
+
 /** Deletes a record (also Undo for a new one). False when it was gone already or its cycle is closed. */
 export async function deleteRecord(id: string) {
   const dal = await getDal();
@@ -138,6 +156,7 @@ export const saveSubcategory = async (id: string | null, categoryId: string, pat
 export const reorder = async (list: "accounts" | "envelopes" | "categories", ids: string[]) =>
   settle((await getDal()).reorder(list, ids));
 export const setPayDay = async (day: number) => settle((await getDal()).setPayDay(day));
+export const setPageSize = async (size: number) => settle((await getDal()).setPageSize(size));
 export const setShortcuts = async (input: unknown) => settle((await getDal()).setShortcuts(input));
 
 const NOT_ADMIN = "Only an admin can manage users.";

@@ -2,13 +2,15 @@
 
 import { ArrowDownLeftIcon, ArrowsLeftRightIcon, ArrowUpRightIcon, DotsThreeIcon, PiggyBankIcon } from "@phosphor-icons/react";
 import { Menu } from "@base-ui/react/menu";
-import { deleteRecord, saveRecord } from "@/app/(app)/actions";
+import { addBorrow, deleteRecord, saveRecord } from "@/app/(app)/actions";
 import { useRecord } from "@/components/record/record-provider";
 import { toasts } from "@/components/record/toast";
+import { menuPopup } from "@/components/shell/action";
 import { IconBadge } from "@/components/shell/bits";
 import { Tip } from "@/components/ui/tip";
 import type { IconKey } from "@/lib/icons";
 import { today } from "@/lib/calendar";
+import type { paybackOf } from "@/lib/finance";
 import { formatMoney } from "@/lib/format";
 import { TYPE_LABELS, type RecordInput, type RecordType } from "@/lib/record";
 import { cn } from "@/lib/utils";
@@ -25,6 +27,8 @@ export type TransactionRow = {
   category: string | null;
   categoryLook: Look | null;
   detail: string;
+  /** Set on a borrow's money while the person still owes it: what Paid back sends. */
+  payback?: ReturnType<typeof paybackOf>;
 };
 
 export type Look = { icon: IconKey; hue: string };
@@ -81,6 +85,10 @@ export function TransactionList({ rows }: { rows: TransactionRow[] }) {
           },
         },
       });
+    },
+    async payBack(row: TransactionRow) {
+      const error = await addBorrow({ ...row.payback, date: today() });
+      toasts.add({ title: error ?? `${formatMoney(row.payback!.amount)} paid back`, timeout: error ? 5000 : 3000 });
     },
   };
   // Opening rows and closed cycles are read-only: only Record again applies.
@@ -179,10 +187,11 @@ export function TransactionList({ rows }: { rows: TransactionRow[] }) {
   );
 }
 
-type Actions = Record<"edit" | "duplicate" | "remove", (row: TransactionRow) => unknown>;
+type Actions = Record<"edit" | "duplicate" | "remove" | "payBack", (row: TransactionRow) => unknown>;
 
 function RowMenu({ row, editable, actions }: { row: TransactionRow; editable: boolean; actions: Actions }) {
-  if (row.isOpening) return <span className="mx-1 block size-11 shrink-0" />;
+  // Opening rows and borrow money (managed on Borrows) only get Paid back, when it applies.
+  if (row.isOpening && !row.payback) return <span className="mx-1 block size-11 shrink-0" />;
   const item =
     "flex h-11 cursor-default items-center rounded-field px-3 text-[0.9375rem] outline-none select-none data-highlighted:bg-field";
   return (
@@ -195,15 +204,22 @@ function RowMenu({ row, editable, actions }: { row: TransactionRow; editable: bo
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner align="end" sideOffset={4} className="z-50">
-          <Menu.Popup className="min-w-44 rounded-panel bg-panel p-1 shadow-[0_8px_24px_-8px_rgb(61_56_50/0.3)] outline-none">
+          <Menu.Popup className={menuPopup}>
             {editable && (
               <Menu.Item onClick={() => actions.edit(row)} className={item}>
                 Edit
               </Menu.Item>
             )}
-            <Menu.Item onClick={() => actions.duplicate(row)} className={item}>
-              Record again
-            </Menu.Item>
+            {row.payback && (
+              <Menu.Item onClick={() => actions.payBack(row)} className={item}>
+                Paid back
+              </Menu.Item>
+            )}
+            {!row.isOpening && (
+              <Menu.Item onClick={() => actions.duplicate(row)} className={item}>
+                Record again
+              </Menu.Item>
+            )}
             {editable && (
               <Menu.Item onClick={() => actions.remove(row)} className={cn(item, "text-destructive")}>
                 Delete

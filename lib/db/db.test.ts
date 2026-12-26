@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { beforeAll, describe, expect, it } from "vitest";
 import { scopedTo } from "../dal";
-import { lineTotal } from "../finance";
+import { accountBalances, envelopeBalances, lineTotal, repaySplit } from "../finance";
 import type { Db } from "./index";
 import { accounts, categories, cycles, envelopes, settings, subcategories, transactions, wishlist } from "./schema";
 import { changePassword, createUser, deleteUser, listUsers, renameUser, resetPassword } from "../users";
@@ -259,6 +259,22 @@ describe("Quick Record write path", () => {
     expect([rows[0].sourceEnvelopeId, rows[0].destEnvelopeId]).toEqual([a.unallocated, a.unallocated]);
   });
 
+  it("saves a batch all or nothing", async () => {
+    const a = await ids(alice);
+    const b = await ids(bob);
+    const good = [entry(a, { item: "Batch one" }), entry(a, { item: "Batch two" })];
+    const count = async () =>
+      (await db.select().from(transactions)).filter((t) => t.item.startsWith("Batch")).length;
+
+    const bad = await a.dal.addTransactions([...good, entry(a, { item: "Batch three", sourceAccountId: b.cash })]);
+    expect(bad.ok === false && bad.index).toBe(2);
+    expect(await count()).toBe(0);
+
+    expect(await a.dal.addTransactions(good)).toEqual({ ok: true });
+    expect(await count()).toBe(2);
+    expect(await a.dal.addTransactions([])).toMatchObject({ ok: false, tooMany: true });
+  });
+
   it("refuses another user's Fund and won't let them edit or undo the record", async () => {
     const a = await ids(alice);
     const b = await ids(bob);
@@ -358,6 +374,17 @@ describe("M4 cycles, plan and search", () => {
     expect(await dal.searchTransactions({ ...all, class: "none" }, 50)).toHaveLength(3);
     expect(await dal.tags()).toEqual(["work trip"]);
     expect(await scopedTo(db, bob).searchTransactions({ ...all, q: "padang" }, 50)).toEqual([]);
+  });
+
+  it("pages transactions and totals every match in SQL", async () => {
+    const all = { cycle: "all" } as const;
+    const every = await dal.searchTransactions(all, 1000);
+    const pages = [...(await dal.searchTransactions(all, 2)), ...(await dal.searchTransactions(all, 2, 2))];
+    expect(pages.map((t) => t.id)).toEqual(every.slice(0, 4).map((t) => t.id));
+    const real = every.filter((t) => !t.isOpening);
+    const sum = (types: string[]) => real.filter((t) => types.includes(t.type)).reduce((s, t) => s + lineTotal(t), 0);
+    expect(await dal.summarizeTransactions(all)).toEqual({ count: every.length, spent: sum(["expense", "saving"]), income: sum(["income"]) });
+    expect((await scopedTo(db, bob).summarizeTransactions(all)).count).toBe(0);
   });
 
   it("moves a pay day without gaps, and refuses one that strands records", async () => {
@@ -460,6 +487,76 @@ describe("M5 supporting screens", () => {
     expect(await dal.addBorrow({ ...row, person: "me", direction: "out" })).toMatch(/other person/);
   });
 
+  it("moves borrow money, pays it back to the Budgets it left, and keeps it out of spending", async () => {
+    const [cycle] = await dal.cycles();
+    const accts = await dal.accounts();
+    const envs = await dal.envelopes();
+    const ids = envs.map((e) => e.id);
+    const meal = envs.find((e) => e.name === "Meal")!.id;
+    const unallocated = envs.find((e) => e.isSystem)!.id;
+    const state = async () => {
+      const txns = await dal.transactions(cycle.id);
+      return { cash: accountBalances(accts, txns).get(cash), budgets: envelopeBalances(ids, txns, []) };
+    };
+    const before = await state();
+    const spent = async () => (await dal.summarizeTransactions({ cycle: cycle.id })).spent;
+    const spentBefore = await spent();
+    const lend = { person: "Sam", direction: "out", sourceAccountId: cash, date: "2034-01-27" };
+    expect(await dal.addBorrow({ ...lend, item: "Ticket", amount: 300_000 })).toBeNull();
+    expect(await dal.addBorrow({ ...lend, item: "Lunch", amount: 250_000, envelopeId: meal, date: "2034-01-28" })).toBeNull();
+    const lent = await state();
+    expect(lent.cash).toBe(before.cash! - 550_000);
+    expect(lent.budgets.get(meal)).toMatchObject({ spent: before.budgets.get(meal)!.spent, movedOut: 250_000 });
+
+    const sam = (await dal.borrows()).filter((b) => b.lendee === "Sam");
+    const splits = repaySplit(sam, 500_000);
+    expect(splits).toEqual([{ envelopeId: unallocated, amount: 300_000 }, { envelopeId: meal, amount: 200_000 }]);
+    const repay = { ...lend, direction: "in", item: "Paid back", date: "2034-01-29" };
+    expect(await dal.addBorrow({ ...repay, amount: 500_000, splits: [{ envelopeId: meal, amount: 1 }] })).toMatch(/add up/);
+    expect(await dal.addBorrow({ ...repay, amount: 500_000, splits })).toBeNull();
+    expect(await dal.addBorrow({ ...repay, amount: 50_000, splits: repaySplit((await dal.borrows()).filter((b) => [b.lender, b.lendee].includes("Sam")), 50_000) })).toBeNull();
+    const after = await state();
+    expect(after.cash).toBe(before.cash);
+    for (const id of [meal, unallocated]) expect(after.budgets.get(id)!.remaining).toBe(before.budgets.get(id)!.remaining);
+    expect(await spent()).toBe(spentBefore);
+
+    const loan = (await dal.transactions(cycle.id)).find((t) => t.borrowId && t.item === "Lunch")!;
+    expect(await dal.deleteTransaction(loan.id)).toBe(false);
+    expect(await dal.deleteBorrow(loan.borrowId!)).toBe(true);
+    expect((await dal.transactions(cycle.id)).some((t) => t.id === loan.id)).toBe(false);
+    expect(await dal.addBorrow({ ...lend, item: "Late", amount: 1, date: "2040-01-01" })).toMatch(/No cycle/);
+  });
+
+  it("pays back borrowed money out of the item's own Budget, and keeps closed-cycle borrows", async () => {
+    const [cycle] = await dal.cycles();
+    const accts = await dal.accounts();
+    const envs = await dal.envelopes();
+    const meal = envs.find((e) => e.name === "Meal")!.id;
+    const state = async () => {
+      const txns = await dal.transactions(cycle.id);
+      return { cash: accountBalances(accts, txns).get(cash), meal: envelopeBalances([meal], txns, []).get(meal)! };
+    };
+    const before = await state();
+    // Borrowed into Meal, then the item menu's Paid back: Money out from the same Fund and Budget.
+    const borrowed = { person: "Uma", sourceAccountId: cash, envelopeId: meal, amount: 80_000, date: "2034-01-27" };
+    expect(await dal.addBorrow({ ...borrowed, direction: "in", item: "Groceries" })).toBeNull();
+    expect((await state()).meal.remaining).toBe(before.meal.remaining + 80_000);
+    expect(await dal.addBorrow({ ...borrowed, direction: "out", item: "Paid back: Groceries", date: "2034-01-30" })).toBeNull();
+    const after = await state();
+    expect([after.cash, after.meal.remaining, after.meal.spent]).toEqual([before.cash, before.meal.remaining, before.meal.spent]);
+    expect((await dal.borrows()).filter((b) => [b.lender, b.lendee].includes("Uma")).reduce((s, b) => s + b.amount, 0)).toBe(0);
+
+    // Once the cycle holding its money is closed, the borrow can't be deleted.
+    const uma = (await dal.borrows()).find((b) => b.item === "Groceries")!;
+    await db.update(cycles).set({ status: "closed" }).where(eq(cycles.id, cycle.id));
+    expect(await dal.deleteBorrow(uma.id)).toBe(false);
+    expect((await dal.borrows()).some((b) => b.id === uma.id)).toBe(true);
+    await db.update(cycles).set({ status: "open" }).where(eq(cycles.id, cycle.id));
+    // A tally-only borrow has no money records, so it still deletes.
+    expect(await dal.addBorrow({ person: "Uma", direction: "out", item: "Note only", amount: 5_000, date: "2020-01-01" })).toBeNull();
+    expect(await dal.deleteBorrow((await dal.borrows()).find((b) => b.item === "Note only")!.id)).toBe(true);
+  });
+
   it("adds, edits and toggles wishes for their owner only", async () => {
     const id = crypto.randomUUID();
     const wish = { id, item: "Keyboard", price: 1_250_000, priority: 1 };
@@ -522,6 +619,9 @@ describe("M5 supporting screens", () => {
     expect(await dal.settings()).toMatchObject({ defaultPayDay: 28, shortcuts: { openQuickRecord: "n" } });
     expect(await dal.setShortcuts({ ...DEFAULT_SHORTCUTS, close: "mod+enter" })).toMatch(/share/);
     expect(await dal.setShortcuts({ ...DEFAULT_SHORTCUTS, close: "x" })).toMatch(/Ctrl/);
+    expect(await dal.setPageSize(100)).toBeNull();
+    expect(await dal.setPageSize(37)).toMatch(/page sizes/);
+    expect(await dal.settings()).toMatchObject({ defaultPayDay: 28, pageSize: 100 });
   });
 
   it("lets an admin add and reset users, and delete anyone else with all their data", async () => {

@@ -35,6 +35,7 @@ Run all of these inside the container:
 | Generate a migration after editing the schema | `docker compose exec app pnpm db:generate` |
 | Apply migrations | `docker compose exec app pnpm db:migrate` |
 | Seed | `docker compose exec app pnpm db:seed` |
+| Demo user | `docker compose exec app pnpm db:seed-demo` makes `demo` / `demo1234` with two cycles of made-up records (`DEMO_USERNAME`, `DEMO_PASSWORD` override) |
 | Open psql | `docker compose exec db psql -U fintrace` |
 | Dev server logs | `docker compose logs -f app` |
 | Stop, keeping data | `docker compose down` |
@@ -196,7 +197,7 @@ Server components and actions should get data through `getDal()`. `plan_items`, 
 - **Copying a plan.** Close copies the plan only when the next cycle has none. "Copy from previous cycle" on the Plan screen appends to whatever is there. Dated items move by the number of days between the two cycle starts.
 - **Plan items.** Plan items go through the same section 3 checks as records, so an empty Budget is stored as Unallocated or the subcategory's default. Recording from a plan item links the record to it, dated today when today is in that cycle, otherwise the cycle's start. Plan items can't be reordered yet: new ones go to the end.
 - **Allocate.** A Transfer within one Fund, from one Budget to another, dated today and named "Allocate to <Budget>". The Fund defaults to whichever holds the most in the source Budget. While a target Budget has nothing allocated, the amount starts at its planned total; a typed amount is never replaced.
-- **Transactions list.** It pages every match 50 at a time (`?page=`, newest first), including opening rows (read only); the totals above it cover all matches, and changing a filter goes back to page 1. With no cycle in the URL it shows the current cycle. The desktop quick-entry row saves the five required fields; More, or a date outside every cycle, opens the Quick Record sheet with what was typed. Phones use the sheet.
+- **Transactions list.** It pages every match 50 at a time by default (`?page=`, newest first; the size is picked under the list and saved per user), including opening rows (read only); only that page is read from the database, and the totals above it come from one SQL aggregate over all matches, and changing a filter goes back to page 1. With no cycle in the URL it shows the current cycle. The desktop quick-entry row saves the five required fields; More, or a date outside every cycle, opens the Quick Record sheet with what was typed. Phones use the sheet.
 - **Navigation.** The sections live in a grouped sidebar on desktop and in a drawer on phones, opened from the sticky menu row or a swipe right. Every screen has one floating Record button, bottom-right.
 - **Close cycle confirmation.** Closing can't be undone, so the button asks a second time, naming the cycle and the next pay date.
 - **Reconcile.** Counts belong to the cycle on screen and only an open cycle takes new ones. The difference uses the latest count per Fund, and the history under each Fund lists every count in the cycle. A count can be removed while the cycle is open.

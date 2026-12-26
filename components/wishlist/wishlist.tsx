@@ -8,7 +8,7 @@ import { fieldClass, labelClass, RowMenu, useAction } from "@/components/shell/a
 import { Empty, Section } from "@/components/shell/bits";
 import { Button } from "@/components/ui/button";
 import { lineTotal } from "@/lib/finance";
-import { formatAmountInput, formatMoney, formatQuantity, parseAmount } from "@/lib/format";
+import { amountHint, formatAmountInput, formatMoney, formatQuantity, parseAmount } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export type Wish = {
@@ -224,7 +224,7 @@ function WishForm({
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (price === null) return setError("Enter a price like 250rb or 1,2jt");
+    if (price === null) return setError(amountHint(form.price) ?? "Enter a price like 250rb or 1,2jt");
     if (discount === null) return setError("Enter the discount like 25rb, or leave it empty");
     run(
       () =>

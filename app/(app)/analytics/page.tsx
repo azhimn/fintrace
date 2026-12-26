@@ -64,7 +64,7 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/analyt
     .sort((a, b) => b.now - a.now || b.then - a.then);
 
   const names = new Map(accounts.map((a) => [a.id, a.name]));
-  const loose = txns.filter((t) => !t.isOpening && (t.type === "expense" || t.type === "saving") && !t.subcategoryId);
+  const loose = txns.filter((t) => !t.isOpening && !t.borrowId && (t.type === "expense" || t.type === "saving") && !t.subcategoryId);
   const editable = cycle?.status === "open";
 
   const change = (now: number, then: number) => {

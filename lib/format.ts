@@ -20,11 +20,11 @@ export const formatPercent = (ratio: number) => percent.format(ratio);
 /** A Postgres date ('2026-09-25') gives 'Fri, Sep 25'. UTC on both sides keeps the day from shifting. */
 export const formatDate = (isoDate: string) => shortDate.format(new Date(`${isoDate}T00:00:00Z`));
 
-const SUFFIXES: Record<string, number> = { rb: 1_000, k: 1_000, jt: 1_000_000 };
-const AMOUNT = /^(-?)(?:rp\.?)?(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+))?(rb|k|jt)?$/;
+const SUFFIXES: Record<string, number> = { rb: 1_000, k: 1_000, jt: 1_000_000, m: 1_000_000 };
+const AMOUNT = /^(-?)(?:rp\.?)?(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+))?(rb|k|jt|m)?$/;
 
 /**
- * Reads what people type into amount fields: '50rb', '50k', '1,5jt', '1.234.567', 'Rp 50.000'.
+ * Reads what people type into amount fields: '50rb', '50k', '1,5jt', '1,5m', '1.234.567', 'Rp 50.000'.
  * Returns whole rupiah, or null when the text is not an id-ID amount or lands on a fraction of a
  * rupiah. A dot only ever groups thousands, so '1.5jt' is rejected instead of guessed at.
  */
@@ -37,6 +37,15 @@ export function parseAmount(input: string): number | null {
   // The tolerance absorbs float noise: 1.1 * 1e6 is 1100000.0000000002.
   if (Math.abs(value - rounded) > 1e-6 || !Number.isSafeInteger(rounded)) return null;
   return sign && rounded !== 0 ? -rounded : rounded;
+}
+
+/**
+ * A hint for the most common miss, a dot used as a decimal point: '30.08k' gives
+ * 'Did you mean 30,08k?'. Null when swapping the dot for a comma doesn't make an amount.
+ */
+export function amountHint(input: string) {
+  const fixed = input.trim().replace(/\.(?=\d{1,2}(?!\d))/, ",");
+  return fixed !== input.trim() && parseAmount(fixed) !== null ? `Did you mean ${fixed}?` : null;
 }
 
 /**

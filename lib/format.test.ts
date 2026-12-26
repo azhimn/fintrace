@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAmountInput, formatDate, formatMoney, formatPercent, formatQuantity, ordinalSuffix, parseAmount } from "./format";
+import { amountHint, formatAmountInput, formatDate, formatMoney, formatPercent, formatQuantity, ordinalSuffix, parseAmount } from "./format";
 
 describe("id-ID formatters", () => {
   it("formats money with dot thousands and no decimals", () => {
@@ -25,6 +25,19 @@ describe("id-ID formatters", () => {
   });
 });
 
+describe("amountHint", () => {
+  it("suggests a comma for a dot used as a decimal point", () => {
+    expect(amountHint("30.08k")).toBe("Did you mean 30,08k?");
+    expect(amountHint(" 1.5jt ")).toBe("Did you mean 1,5jt?");
+  });
+
+  it("stays quiet when a comma wouldn't help", () => {
+    expect(amountHint("12.34")).toBeNull(); // 12,34 is a fraction of a rupiah
+    expect(amountHint("abc")).toBeNull();
+    expect(amountHint("50rb")).toBeNull();
+  });
+});
+
 describe("parseAmount", () => {
   it.each([
     ["50rb", 50_000],
@@ -44,6 +57,8 @@ describe("parseAmount", () => {
     ["rp. 50.000", 50_000],
     [" 50 RB ", 50_000],
     ["1,5JT", 1_500_000],
+    ["1,5m", 1_500_000],
+    ["2M", 2_000_000],
     ["1.234,00", 1_234],
     ["Rp 1.234.567", 1_234_567],
     ["-50rb", -50_000],
