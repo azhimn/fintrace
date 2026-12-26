@@ -7,7 +7,7 @@ import { DateField } from "@/components/record/record-form";
 import { fieldClass, labelClass, RowMenu, SlidingPill, useAction } from "@/components/shell/action";
 import { Button } from "@/components/ui/button";
 import { today } from "@/lib/calendar";
-import { repaySplit } from "@/lib/finance";
+import { paybackOf, repaySplit } from "@/lib/finance";
 import { amountHint, formatAmountInput, formatDate, formatMoney, parseAmount } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -310,24 +310,9 @@ export function PersonGroup({ person, net, rows, settled }: { person: string; ne
 export function BorrowLine({ row, muted, payback }: { row: BorrowRow; muted?: boolean; payback?: { person: string; max: number } }) {
   const { run, alert } = useAction();
   const out = row.amount > 0;
-  // The opposite way, today, through the same Fund, back into (or out of) this row's Budget.
   const payBack = (p: { person: string; max: number }) => {
-    const amount = Math.min(Math.abs(row.amount), p.max);
-    const envelopeId = row.fundId ? row.envelopeId : null;
-    run(
-      () =>
-        addBorrow({
-          person: p.person,
-          direction: out ? "in" : "out",
-          item: `Paid back: ${row.item}`,
-          amount,
-          date: today(),
-          sourceAccountId: row.fundId,
-          envelopeId,
-          ...(out && row.fundId ? { splits: [{ envelopeId, amount }] } : {}),
-        }),
-      `${formatMoney(amount)} paid back`,
-    );
+    const input = paybackOf(row, p.person, p.max);
+    run(() => addBorrow({ ...input, date: today() }), `${formatMoney(input.amount)} paid back`);
   };
   return (
     <li className="flex flex-wrap items-center justify-between gap-x-2 py-0.5 pr-1 pl-4">

@@ -5,6 +5,7 @@ import {
   type Txn,
   accountBalances,
   borrowBalances,
+  paybackOf,
   repaySplit,
   cycleDays,
   dailySpending,
@@ -351,5 +352,35 @@ describe("daily spending", () => {
     // Fuel 23.450, coffee 35.000, uncategorised 15.000 and parking 1.501; the saving is left out.
     expect(days[2]).toEqual({ date: "2026-09-27", total: 23_450 + 35_000 + 15_000 + 1_501 });
     expect(days.at(-1)!.date).toBe("2026-10-22");
+  });
+});
+
+describe("payback of one borrow item", () => {
+  it("reverses a loan into its own Fund and Budget, capped at what is still owed", () => {
+    expect(paybackOf({ item: "Lunch", amount: 250_000, fundId: "cash", envelopeId: "meal" }, "Sam", 200_000)).toEqual({
+      person: "Sam",
+      direction: "in",
+      item: "Paid back: Lunch",
+      amount: 200_000,
+      sourceAccountId: "cash",
+      envelopeId: "meal",
+      splits: [{ envelopeId: "meal", amount: 200_000 }],
+    });
+  });
+
+  it("pays borrowed money back out, and keeps a tally-only item tally-only", () => {
+    expect(paybackOf({ item: "Rent", amount: -80_000, fundId: "cash", envelopeId: "rent" }, "Uma", 500_000)).toMatchObject({
+      direction: "out",
+      amount: 80_000,
+      envelopeId: "rent",
+    });
+    expect(paybackOf({ item: "Snacks", amount: 40_000, fundId: null, envelopeId: "meal" }, "Pat", 40_000)).toEqual({
+      person: "Pat",
+      direction: "in",
+      item: "Paid back: Snacks",
+      amount: 40_000,
+      sourceAccountId: null,
+      envelopeId: null,
+    });
   });
 });

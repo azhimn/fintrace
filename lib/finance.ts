@@ -283,6 +283,29 @@ export function dailySpending(txns: (Txn & { date: string })[], cycle: Row<typeo
 }
 
 /**
+ * What the Paid back action sends for one borrow item, minus the date: the opposite way, through
+ * the same Fund and back into (or out of) its own Budget, capped at what is still owed (`max`).
+ */
+export function paybackOf(
+  row: { item: string; amount: number; fundId: string | null; envelopeId: string | null },
+  person: string,
+  max: number,
+) {
+  const amount = Math.min(Math.abs(row.amount), max);
+  const out = row.amount > 0;
+  const envelopeId = row.fundId ? row.envelopeId : null;
+  return {
+    person,
+    direction: out ? ("in" as const) : ("out" as const),
+    item: `Paid back: ${row.item}`,
+    amount,
+    sourceAccountId: row.fundId,
+    envelopeId,
+    ...(out && row.fundId ? { splits: [{ envelopeId, amount }] } : {}),
+  };
+}
+
+/**
  * Splits a repayment of `amount` back over the Budgets the money was lent from: open loans
  * (positive rows) oldest first, after taking off what was already repaid (negative rows).
  * A null envelope is Unallocated; anything beyond what is owed goes there too.

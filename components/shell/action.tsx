@@ -44,7 +44,9 @@ export type MenuAction = { label: string; onClick: () => void; destructive?: boo
 
 /** The ⋯ menu at the end of a row. Bold, not fill: Phosphor's fill dots sit inside a box. */
 const menuItem = "flex h-11 cursor-pointer items-center rounded-field px-3 text-[0.9375rem] outline-none select-none transition-colors data-highlighted:bg-field";
-const menuPopup = "min-w-44 rounded-panel bg-panel p-1 shadow-[0_8px_24px_-8px_rgb(61_56_50/0.3)] outline-none";
+// Grows from the ⋯ button and fades, like Tip; reduced motion just shows and hides it.
+export const menuPopup =
+  "min-w-44 origin-(--transform-origin) rounded-panel bg-panel p-1 shadow-[0_8px_24px_-8px_rgb(61_56_50/0.3)] outline-none transition-[opacity,scale] duration-150 ease-out data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 motion-reduce:transition-none";
 
 export function RowMenu({ label, actions }: { label: string; actions: MenuAction[] }) {
   return (

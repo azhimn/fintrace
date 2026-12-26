@@ -9,8 +9,8 @@ import { PageSize } from "@/components/transactions/page-size";
 import { QuickEntry } from "@/components/transactions/quick-entry";
 import { TransactionList } from "@/components/transactions/transaction-list";
 import { today } from "@/lib/calendar";
-import { transactionFilters } from "@/lib/dal";
-import { lineTotal } from "@/lib/finance";
+import { SELF, transactionFilters } from "@/lib/dal";
+import { borrowBalances, lineTotal, paybackOf } from "@/lib/finance";
 import { formatDate } from "@/lib/format";
 import { envelopeHue, hueVar } from "@/lib/hue";
 import { iconOf } from "@/lib/icons";
@@ -27,7 +27,7 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
   );
   const dal = await getDal();
   const date = today();
-  const [cycles, accounts, envelopes, categories, subcategories, tags, settings] = await Promise.all([
+  const [cycles, accounts, envelopes, categories, subcategories, tags, settings, borrowRows] = await Promise.all([
     dal.cycles(),
     dal.accounts(),
     dal.envelopes(),
@@ -35,6 +35,7 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
     dal.subcategories(),
     dal.tags(),
     dal.settings(),
+    dal.borrows(),
   ]);
   const pageSize = settings?.pageSize ?? 50;
   // No cycle in the URL means the current one; "all" is a choice of its own.
@@ -57,6 +58,16 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
   const categoryLooks = new Map(categories.map((c) => [c.id, { icon: iconOf(c, "tag"), hue: hueVar(c.hue) }]));
   const subs = new Map(subcategories.map((s) => [s.id, { name: s.name, look: categoryLooks.get(s.categoryId) ?? null }]));
   const closed = new Set(cycles.filter((c) => c.status === "closed").map((c) => c.id));
+  // Paid back on a borrow's money, like the item menu on Borrows: only while that side is still owed.
+  const owed = new Map(borrowBalances(borrowRows, SELF).map((p) => [p.person, p.net]));
+  const borrowById = new Map(borrowRows.map((b) => [b.id, b]));
+  const paybackFor = (borrowId: string | null) => {
+    const b = borrowId ? borrowById.get(borrowId) : undefined;
+    const person = b && (b.lender === SELF ? b.lendee : b.lender);
+    const net = person ? (owed.get(person) ?? 0) : 0;
+    if (!b || !person || b.settled || Math.sign(b.amount) !== Math.sign(net)) return undefined;
+    return paybackOf({ item: b.item, amount: b.amount, fundId: b.sourceAccountId, envelopeId: b.envelopeId }, person, Math.abs(net));
+  };
 
   const { spent, income, count } = summary;
 
@@ -125,6 +136,7 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
                         : (budgets.get(budgetId ?? "") ?? null),
                     category: t.isOpening ? "Carried over at close" : t.borrowId ? "Borrows" : t.subcategoryId ? (subs.get(t.subcategoryId)?.name ?? null) : null,
                     categoryLook: t.subcategoryId ? (subs.get(t.subcategoryId)?.look ?? null) : null,
+                    payback: paybackFor(t.borrowId),
                     detail: [t.location, t.tags.length ? t.tags.join(", ") : null, t.note].filter(Boolean).join(" · "),
                   };
                 })}

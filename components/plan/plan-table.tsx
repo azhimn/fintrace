@@ -5,6 +5,7 @@ import { Menu } from "@base-ui/react/menu";
 import { useState } from "react";
 import { copyPreviousPlan, deletePlanItem, savePlanItem } from "@/app/(app)/actions";
 import type { PlanInput } from "@/components/record/record-form";
+import { menuPopup } from "@/components/shell/action";
 import { useRecord } from "@/components/record/record-provider";
 import { toasts } from "@/components/record/toast";
 import { Empty } from "@/components/shell/bits";
@@ -199,7 +200,7 @@ function RowMenu({ row, closed, actions }: { row: PlanRow; closed: boolean; acti
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner align="end" sideOffset={4} className="z-50">
-          <Menu.Popup className="min-w-44 rounded-panel bg-panel p-1 shadow-[0_8px_24px_-8px_rgb(61_56_50/0.3)] outline-none">
+          <Menu.Popup className={menuPopup}>
             <Menu.Item onClick={() => actions.record(row)} className={item}>
               Record it
             </Menu.Item>
