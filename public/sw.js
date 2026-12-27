@@ -1,4 +1,4 @@
-// fintrace service worker: lets the installed app open offline so Quick Record can queue entries.
+// fintrace service worker: lets the installed app open offline so Quick Record can queue entries, and shows reminder pushes.
 // Hashed build assets are cached on first use; the Overview and Record pages are cached each time
 // they load online and served from the cache only when the network fails.
 const STATIC = "fintrace-static-v2";
@@ -54,4 +54,29 @@ self.addEventListener("fetch", (event) => {
         .catch(async () => (await caches.match(url.pathname)) || (await caches.match("/")) || (await caches.match("/record")) || Response.error()),
     );
   }
+});
+
+// Reminder pushes from /api/reminders: { title, body, url }. A tap opens (or focuses) that page.
+self.addEventListener("push", (event) => {
+  const data = event.data ? event.data.json() : {};
+  event.waitUntil(
+    self.registration.showNotification(data.title || "fintrace", {
+      body: data.body || "",
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+      tag: "fintrace-reminder",
+      data: { url: data.url || "/" },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.url || "/", self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((all) => {
+      const open = all.find((c) => c.url.startsWith(self.location.origin));
+      return open ? open.navigate(url).then((c) => (c || open).focus()) : self.clients.openWindow(url);
+    }),
+  );
 });

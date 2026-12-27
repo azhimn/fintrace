@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, max, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { addDays, cycleName, daysBetween, nextPayDate } from "./calendar";
+import { addDays, cycleName, daysBetween, isTimeZone, nextPayDate } from "./calendar";
 import type { Db } from "./db";
 import {
   accounts,
@@ -10,6 +10,7 @@ import {
   cycles,
   envelopes,
   planItems,
+  pushSubscriptions,
   reconciliations,
   settings,
   subcategories,
@@ -1086,6 +1087,53 @@ export function scopedTo(db: Db, userId: string) {
         .insert(settings)
         .values({ userId, defaultPayDay: parsed.data })
         .onConflictDoUpdate({ target: settings.userId, set: { defaultPayDay: parsed.data } });
+      return null;
+    },
+
+    /** When reminders fire and after how many days; the time zone comes from the user's browser. */
+    setReminders: async (input: unknown) => {
+      const parsed = z
+        .object({
+          remindNoRecordDays: z.number().int().min(1, "Pick 1 to 14 days").max(14, "Pick 1 to 14 days"),
+          remindCountDays: z.number().int().min(1, "Pick 1 to 60 days").max(60, "Pick 1 to 60 days"),
+          remindHour: z.number().int().min(0).max(23),
+          timeZone: z.string().max(64).refine(isTimeZone, "That time zone isn't known"),
+        })
+        .partial()
+        .safeParse(input);
+      if (!parsed.success) return problem(parsed.error);
+      await db.insert(settings).values({ userId, ...parsed.data }).onConflictDoUpdate({ target: settings.userId, set: parsed.data });
+      return null;
+    },
+
+    /** When the newest record was entered and when each own Fund was last counted, for reminders. */
+    reminderFacts: async () => {
+      const [last] = await db.select({ at: max(transactions.createdAt) }).from(transactions).where(ownTransactions);
+      const counts = await db
+        .select({ accountId: reconciliations.accountId, at: max(reconciliations.countedAt) })
+        .from(reconciliations)
+        .where(inArray(reconciliations.cycleId, ownedCycles))
+        .groupBy(reconciliations.accountId);
+      return { lastRecordAt: last?.at ?? null, lastCounts: new Map(counts.map((c) => [c.accountId, c.at])) };
+    },
+
+    /** Keeps one row per device; a browser that resubscribes replaces its keys. */
+    savePushSubscription: async (input: unknown) => {
+      const parsed = z
+        .object({ endpoint: z.url().startsWith("https://").max(1000), keys: z.object({ p256dh: z.string().min(1).max(200), auth: z.string().min(1).max(100) }) })
+        .safeParse(input);
+      if (!parsed.success) return "That device can't take reminders";
+      const { endpoint, keys } = parsed.data;
+      await db
+        .insert(pushSubscriptions)
+        .values({ userId, endpoint, ...keys })
+        .onConflictDoUpdate({ target: pushSubscriptions.endpoint, set: { userId, ...keys } });
+      return null;
+    },
+
+    deletePushSubscription: async (endpoint: unknown) => {
+      if (typeof endpoint !== "string") return "That device isn't signed up";
+      await db.delete(pushSubscriptions).where(and(eq(pushSubscriptions.endpoint, endpoint), eq(pushSubscriptions.userId, userId)));
       return null;
     },
 

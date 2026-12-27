@@ -1,6 +1,7 @@
 "use client";
 
 import { LockSimpleIcon, PlayIcon } from "@phosphor-icons/react";
+import Link from "next/link";
 import { useId, useState } from "react";
 import { closeCycle, moveCycleStart, startFirstCycle } from "@/app/(app)/actions";
 import { DateField } from "@/components/record/record-form";
@@ -43,7 +44,20 @@ export function StartDateEditor({ cycleId, start }: { cycleId: string; start: st
  * Close cycle: asks for the next pay date, then locks this cycle and carries every Fund and Budget
  * balance into the next one. When the next cycle already exists, its start is the pay date.
  */
-export function CloseCycle({ cycleId, name, suggested, fixed }: { cycleId: string; name: string; suggested: string; fixed: boolean }) {
+export function CloseCycle({
+  cycleId,
+  name,
+  suggested,
+  fixed,
+  warnings = [],
+}: {
+  cycleId: string;
+  name: string;
+  suggested: string;
+  fixed: boolean;
+  /** Funds not counted or not matching, shown before closing so the numbers carried over are checked. */
+  warnings?: string[];
+}) {
   const [value, setValue] = useState(suggested);
   const [confirming, setConfirming] = useState(false);
   const { run, pending, alert } = useAction();
@@ -67,6 +81,20 @@ export function CloseCycle({ cycleId, name, suggested, fixed }: { cycleId: strin
       {alert}
       {confirming ? (
         <div role="alert" className="flex flex-col gap-3 rounded-panel bg-secondary/45 p-4">
+          {warnings.length > 0 && (
+            <div className="text-[0.9375rem]">
+              <p className="font-medium">Check these first. Closing carries the balances over as they are:</p>
+              <ul className="mt-1 list-disc pl-5">
+                {warnings.map((w) => (
+                  <li key={w}>
+                    <Link href="/reconcile" className="underline-offset-4 hover:underline">
+                      {w}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <p className="text-[0.9375rem]">
             Close {name} for good? The next cycle starts on {value ? formatDate(value) : "the date you picked"}. You can&apos;t
             undo this.

@@ -8,9 +8,13 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { scopedTo } from "../dal";
 import { accountBalances, envelopeBalances, lineTotal, pairBalances, repaySplit, savingsHeld } from "../finance";
 import type { Db } from "./index";
-import { accounts, categories, cycles, envelopes, settings, subcategories, transactions, wishlist } from "./schema";
+import { accounts, categories, cycles, envelopes, pushSubscriptions, settings, subcategories, transactions, wishlist } from "./schema";
+import { localNow } from "../calendar";
+import { sendDueReminders } from "../push";
 import { changePassword, createUser, deleteUser, listUsers, renameUser, resetPassword } from "../users";
 import { DEFAULT_SHORTCUTS, seedUser } from "./seed";
+
+const addDaysIso = (iso: string, n: number) => new Date(Date.parse(iso) + n * 86_400_000).toISOString().slice(0, 10);
 
 // Runs the real /drizzle migrations on PGlite, Postgres compiled to WASM, so no server is needed.
 let db: Db;
@@ -642,6 +646,43 @@ describe("M5 supporting screens", () => {
     const [next] = await erin.cycles();
     const opening = (await erin.transactions(next.id)).filter((t) => t.isOpening);
     expect(opening.find((t) => t.destEnvelopeId === tuition)).toMatchObject({ destAccountId: jago, amount: 300_000 });
+  });
+
+  it("pushes due reminders once a local day at the user's hour, and drops devices that are gone", async () => {
+    const userId = (await seedUser(db, "pusher", "hash")).userId;
+    const me = scopedTo(db, userId);
+    expect(await me.setReminders({ timeZone: "Mars/Olympus" })).toMatch(/time zone/);
+    expect(await me.setReminders({ remindNoRecordDays: 0 })).toMatch(/1 to 14/);
+    expect(await me.savePushSubscription({ endpoint: "http://insecure.example/x", keys: { p256dh: "k", auth: "a" } })).toMatch(/can't/);
+
+    // Ten days from now nothing has been recorded or counted, so both reminders are due.
+    const later = new Date(Date.now() + 10 * 86_400_000);
+    const zone = "America/New_York";
+    const { hour, date } = localNow(zone, later);
+    expect(await me.startCycle(addDaysIso(date, -12), addDaysIso(date, -12), 25)).toBeNull();
+    const [cash, external] = await me.accounts().then((a) => [a.find((x) => x.name === "Cash")!.id, a.find((x) => x.kind === "external")!.id]);
+    expect(await me.addTransaction({ id: crypto.randomUUID(), item: "Pay", type: "income", sourceAccountId: external, destAccountId: cash, amount: 1_000, date: addDaysIso(date, -12) })).toEqual({ ok: true });
+    expect(await me.setReminders({ timeZone: zone, remindHour: (hour + 1) % 24, remindNoRecordDays: 3 })).toBeNull();
+    for (const endpoint of ["https://push.example/live", "https://push.example/gone"])
+      expect(await me.savePushSubscription({ endpoint, keys: { p256dh: "key", auth: "auth" } })).toBeNull();
+
+    const sent: { endpoint: string; payload: string }[] = [];
+    const send = async (sub: { endpoint: string }, payload: string) => {
+      if (sub.endpoint.endsWith("gone")) throw Object.assign(new Error("gone"), { statusCode: 410 });
+      sent.push({ endpoint: sub.endpoint, payload });
+    };
+    // Not their hour yet: nothing goes out.
+    expect((await sendDueReminders(db, send, later)).sent).toBe(0);
+    expect(await me.setReminders({ remindHour: hour })).toBeNull();
+    expect((await sendDueReminders(db, send, later)).sent).toBe(1);
+    const body = JSON.parse(sent[0].payload);
+    expect(body).toMatchObject({ title: "fintrace", url: "/record" });
+    expect(body.body).toMatch(/^Nothing recorded for 10 days\nCount Cash/);
+    // The gone device was removed, and a second run the same local day sends nothing.
+    expect((await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId))).map((x) => x.endpoint)).toEqual(["https://push.example/live"]);
+    expect((await sendDueReminders(db, send, later)).sent).toBe(0);
+    expect(await me.deletePushSubscription("https://push.example/live")).toBeNull();
+    expect(await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId))).toEqual([]);
   });
 
   it("gives a new Budget its own hue and keeps hues through a reorder", async () => {

@@ -61,6 +61,8 @@ After you change `.env`, run `docker compose up -d app` to recreate the containe
 | `SEED_USERNAME`, `SEED_PASSWORD` | to seed | Admin login created by `pnpm db:seed`. The username takes 3 to 32 letters, digits, dots, dashes or underscores; the password 8 to 128 characters. |
 | `SMTP_HOST` | no | Turns on magic-link sign-in, for users who have an email set. |
 | `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | no | Mail settings for magic links. `SMTP_PORT` defaults to 587. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | no | Turns on phone reminders. Make the keys with `npx web-push generate-vapid-keys`. The subject is a `mailto:` or `https:` contact for push services. |
+| `REMINDERS_SECRET` | with VAPID | Bearer token for `POST /api/reminders`, which a timer should call every hour (`openssl rand -hex 32`). |
 | `COMPOSE_FILE`, `APP_PORT` | dev only | Which compose file to use, and the host port for the dev server. |
 | `DEV_ORIGINS`, `AUTH_TRUST_HOST` | dev only | To open the dev server from another device through a tunnel such as bb Connect: the tunnel's hostname (comma-separated for several), and `true` so sign-in follows the request's host instead of `APP_URL`. Never set `AUTH_TRUST_HOST` in production. |
 

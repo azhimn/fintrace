@@ -139,6 +139,12 @@ Add things you want to buy on **Wishlist**, with a priority. When you buy one, t
 
 ## Settings
 
-- **General**: default pay day, theme and keyboard shortcuts.
+- **General**: default pay day, theme, reminders and keyboard shortcuts.
+
+### Reminders
+
+The Overview lists what needs doing: days with nothing recorded, Funds not counted lately, and savings goals past their date. Tap one to go there. In **Settings › Reminders**, pick after how many days with no records, how often to count Funds, and the hour. Before you close a cycle, Close cycle lists Funds not counted that cycle, or not matching their last count.
+
+To get them on your phone too, turn on **Remind me on this device** on each phone or computer. You get at most one a day, at your hour, and only when something is due. On an iPhone, first open fintrace in Safari, tap Share, then **Add to Home Screen**, and turn it on from there (iOS 16.4 or later).
 - **Funds**, **Budgets**, **Categories**: add, rename, recolour or archive. Archived items stay in old records but leave Record and the Overview.
 - **Account**: your username and password. Tap your name at the bottom of the menu.

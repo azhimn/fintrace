@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { RecentList } from "@/components/overview/recent-list";
 import { NeedsWants } from "@/components/overview/needs-wants";
 import { AddressWindow, Band } from "@/components/shell/band";
@@ -20,6 +21,7 @@ import { formatDate, formatMoney } from "@/lib/format";
 import { envelopeHue, hueVar } from "@/lib/hue";
 import { iconOf } from "@/lib/icons";
 import { rowToInput } from "@/lib/record";
+import { remindersFor } from "@/lib/reminder-facts";
 import { getDal } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Overview" };
@@ -34,12 +36,13 @@ function daysLeft(end: string, date: string) {
 export default async function OverviewPage() {
   const dal = await getDal();
   const date = today();
-  const [cycles, accounts, envelopes, subcategories, recent] = await Promise.all([
+  const [cycles, accounts, envelopes, subcategories, recent, due] = await Promise.all([
     dal.cycles(),
     dal.accounts(),
     dal.envelopes(),
     dal.subcategories(),
     dal.recentTransactions(10),
+    remindersFor(dal),
   ]);
   // The cycle holding today, or the latest one when today is past it.
   const cycle = cycles.find((c) => c.startDate <= date && c.endDate >= date) ?? cycles[0];
@@ -102,6 +105,18 @@ export default async function OverviewPage() {
       </Band>
 
       <main className="mx-auto max-w-5xl px-5 lg:px-8">
+        {due.length > 0 && (
+          <ul aria-label="Reminders" className="mt-6 overflow-hidden rounded-panel bg-secondary/45">
+            {due.map((r) => (
+              <li key={r.text} className="border-t border-divider first:border-t-0">
+                <Link href={r.href} className="flex min-h-11 items-center justify-between gap-4 px-4 py-2.5 text-[0.9375rem] hover:bg-accent">
+                  <span>{r.text}</span>
+                  <span className="shrink-0 text-sm text-muted-foreground">{r.kind === "record" ? "Record" : r.kind === "count" ? "Reconcile" : "Budgets"} ›</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
 
         <div className="grid grid-cols-1 gap-x-8 lg:grid-cols-2">
           <div>

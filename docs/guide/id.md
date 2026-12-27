@@ -141,6 +141,12 @@ Tambahkan barang yang ingin dibeli di **Wishlist**, dengan prioritas. Saat membe
 
 ## Pengaturan
 
-- **General**: tanggal gajian bawaan, tema dan pintasan keyboard.
+- **General**: tanggal gajian bawaan, tema, pengingat dan pintasan keyboard.
+
+### Pengingat
+
+Overview menampilkan yang perlu dikerjakan: hari-hari tanpa catatan, Fund yang lama tidak dihitung, dan target tabungan yang lewat tanggalnya. Ketuk salah satunya untuk langsung ke sana. Di **Settings › Reminders**, atur setelah berapa hari tanpa catatan, seberapa sering Fund dihitung, dan jam pengingatnya. Sebelum siklus ditutup, Close cycle menampilkan Fund yang belum dihitung di siklus itu atau tidak cocok dengan hitungan terakhirnya.
+
+Supaya pengingat juga muncul di ponsel, nyalakan **Remind me on this device** di setiap ponsel atau komputer. Paling banyak satu kali sehari, di jam pilihanmu, dan hanya kalau ada yang perlu dikerjakan. Di iPhone, buka fintrace di Safari dulu, ketuk Share, lalu **Add to Home Screen**, dan nyalakan dari sana (iOS 16.4 ke atas).
 - **Funds**, **Budgets**, **Categories**: tambah, ganti nama, ganti warna atau arsipkan. Item yang diarsipkan tetap ada di catatan lama tapi hilang dari Record dan Overview.
 - **Account**: username dan kata sandimu. Ketuk namamu di bagian bawah menu.

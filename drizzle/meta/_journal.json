@@ -64,6 +64,13 @@
       "when": 1798347736185,
       "tag": "0008_savings_budgets",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798368555617,
+      "tag": "0009_reminders",
+      "breakpoints": true
     }
   ]
 }
