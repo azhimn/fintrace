@@ -55,7 +55,18 @@ export function IconBadge({ icon, hue, className }: { icon: IconKey; hue: string
  * A hidden list of how one Fund or Budget splits across the others, from pairBalances. Opens like
  * the other disclosures; a negative share is red and named in the summary so it stands out shut.
  */
-export function Breakdown({ label, rows, className }: { label: string; rows: { name: string; amount: number }[]; className?: string }) {
+export function Breakdown({
+  label,
+  rows,
+  className,
+  children,
+}: {
+  label: string;
+  rows: { name: string; amount: number }[];
+  className?: string;
+  /** Shown under the rows, like the Combine control on a split Budget. */
+  children?: React.ReactNode;
+}) {
   if (!rows.length) return null;
   const negative = rows.some((r) => r.amount < 0);
   return (
@@ -73,6 +84,7 @@ export function Breakdown({ label, rows, className }: { label: string; rows: { n
           </li>
         ))}
       </ul>
+      {children}
     </details>
   );
 }

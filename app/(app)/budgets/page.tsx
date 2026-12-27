@@ -1,6 +1,8 @@
 import { ArrowsLeftRightIcon } from "@phosphor-icons/react/ssr";
 import type { Metadata } from "next";
 import { AllocateButton, AllocateProvider } from "@/components/budgets/allocate";
+import { BulkAllocate } from "@/components/budgets/bulk-allocate";
+import { CombineSplit } from "@/components/budgets/combine";
 import { AddressWindow, Band } from "@/components/shell/band";
 import { Breakdown, breakdownOf, Empty, IconBadge, Money, Section } from "@/components/shell/bits";
 import { CycleStepper, pickCycle } from "@/components/shell/cycle-stepper";
@@ -32,6 +34,14 @@ export default async function BudgetsPage({ searchParams }: PageProps<"/budgets"
   const pairMap = pairBalances(accounts, txns);
   const fundNames = new Map(accounts.map((a) => [a.id, a.name]));
   const byFund = (id: string) => breakdownOf(pairMap, 1, id, fundNames);
+  // A split Budget gets Combine in its By Fund list, while the cycle is open.
+  const combine = (e: (typeof envelopes)[number]) => {
+    const shares = [...pairMap].filter(([key, v]) => v && key.endsWith(`|${e.id}`)).map(([key, amount]) => ({ id: key.split("|")[0], amount }));
+    const short = -shares.filter((s) => s.amount < 0).reduce((t, s) => t + s.amount, 0);
+    const payers = shares.filter((s) => s.amount > 0).sort((a, b) => b.amount - a.amount).map((s) => ({ ...s, name: fundNames.get(s.id) ?? "Fund" }));
+    if (!open || e.isSystem || !short || !payers.length) return null;
+    return <CombineSplit budgetId={e.id} name={e.name} payers={payers} short={short} />;
+  };
   const spending = envelopes.filter((e) => !e.isSavings);
   const savings = envelopes.filter((e) => e.isSavings);
   const unallocated = envelopes.find((e) => e.isSystem);
@@ -103,7 +113,9 @@ export default async function BudgetsPage({ searchParams }: PageProps<"/budgets"
                     .join(" · ")}
                 </span>
               </AllocateButton>
-              <Breakdown label="By Fund" rows={byFund(e.id)} className="-mt-1 px-4 pb-2" />
+              <Breakdown label="By Fund" rows={byFund(e.id)} className="-mt-1 px-4 pb-2">
+                {combine(e)}
+              </Breakdown>
             </li>
           );
         })}
@@ -158,7 +170,9 @@ export default async function BudgetsPage({ searchParams }: PageProps<"/budgets"
                       <IconBadge icon={iconOf(e, "wallet")} hue={envelopeHue(e)} className="size-6" />
                       {e.name}
                     </span>
-                    <Breakdown label="By Fund" rows={byFund(e.id)} className="ml-8 max-w-56" />
+                    <Breakdown label="By Fund" rows={byFund(e.id)} className="ml-8 max-w-72">
+                      {combine(e)}
+                    </Breakdown>
                   </td>
                   <td className="px-3 py-2.5 text-right">
                     <Money value={b.planned} className={cn(!b.planned && "text-muted-foreground")} />
@@ -209,7 +223,7 @@ export default async function BudgetsPage({ searchParams }: PageProps<"/budgets"
     <AllocateProvider
       budgets={envelopes.map((e) => {
         const b = balances.get(e.id);
-        return { id: e.id, name: e.name, isSystem: e.isSystem, suggest: b && !b.allocated ? b.planned : undefined };
+        return { id: e.id, name: e.name, isSystem: e.isSystem, suggest: b && b.planned > b.allocated ? b.planned - b.allocated : undefined };
       })}
       funds={accounts.filter((a) => a.kind !== "external" && !a.archived)}
       pairs={pairs}
@@ -254,10 +268,19 @@ export default async function BudgetsPage({ searchParams }: PageProps<"/budgets"
           title="Budgets"
           action={
             open && (
-              <AllocateButton className="-mb-1 flex h-11 items-center justify-center gap-2 rounded-button px-4 text-[0.9375rem] font-medium bg-foreground text-window hover:bg-[color-mix(in_oklch,var(--foreground),var(--kraft-ink)_40%)]">
-                <ArrowsLeftRightIcon weight="fill" aria-hidden className="size-5" />
-                <span>Allocate</span>
-              </AllocateButton>
+              <div className="-mb-1 flex gap-2">
+                <BulkAllocate
+                  budgets={envelopes.map((e) => ({ id: e.id, name: e.name, isSystem: e.isSystem, planned: balances.get(e.id)!.planned, allocated: balances.get(e.id)!.allocated }))}
+                  funds={accounts.filter((a) => a.kind !== "external" && !a.archived)}
+                  pairs={Object.fromEntries(pairMap)}
+                  date={date}
+                  className={cn(quiet, "h-11 px-4 font-medium text-foreground")}
+                />
+                <AllocateButton className="flex h-11 items-center justify-center gap-2 rounded-button px-4 text-[0.9375rem] font-medium bg-foreground text-window hover:bg-[color-mix(in_oklch,var(--foreground),var(--kraft-ink)_40%)]">
+                  <ArrowsLeftRightIcon weight="fill" aria-hidden className="size-5" />
+                  <span>Allocate</span>
+                </AllocateButton>
+              </div>
             )
           }
         >
@@ -307,7 +330,9 @@ export default async function BudgetsPage({ searchParams }: PageProps<"/budgets"
                       )}
                       <span className={cn("mt-1.5 block text-xs", pace?.pastDue ? "text-destructive" : "text-muted-foreground")}>{note}</span>
                     </AllocateButton>
-                    <Breakdown label="By Fund" rows={byFund(e.id)} className="-mt-1 px-4 pb-2" />
+                    <Breakdown label="By Fund" rows={byFund(e.id)} className="-mt-1 px-4 pb-2">
+                {combine(e)}
+              </Breakdown>
                   </li>
                 );
               })}

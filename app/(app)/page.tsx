@@ -143,7 +143,7 @@ export default async function OverviewPage() {
                       </span>
                       <Money value={balances.get(a.id) ?? 0} />
                       </div>
-                      <Breakdown label="By Budget" rows={breakdownOf(pairs, 0, a.id, budgetNames)} className="mt-1 ml-11" />
+                      <Breakdown label="By Budget" rows={breakdownOf(pairs, 0, a.id, budgetNames)} className="-mt-1.5 ml-11" />
                     </li>
                   ))}
                 </ul>
