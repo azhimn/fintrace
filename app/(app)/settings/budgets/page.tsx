@@ -17,9 +17,21 @@ export default async function BudgetsSettingsPage() {
 
       <main className="mx-auto max-w-5xl px-5 lg:px-8">
         <Section title="Your Budgets">
-          <BudgetSettings budgets={envelopes.map((e) => ({ id: e.id, name: e.name, isSystem: e.isSystem, hue: e.hue, icon: e.icon }))} />
+          <BudgetSettings
+            budgets={envelopes.map((e) => ({
+              id: e.id,
+              name: e.name,
+              isSystem: e.isSystem,
+              hue: e.hue,
+              icon: e.icon,
+              isSavings: e.isSavings,
+              goal: e.goal,
+              goalDate: e.goalDate,
+            }))}
+          />
           <p className="mt-2 px-1 text-sm text-muted-foreground">
-            Each Budget keeps its colour when you move it. One with records stays; rename it instead.
+            Each Budget keeps its colour when you move it. One with records stays; rename it instead. A savings Budget is
+            left out of Usable funds and can have a goal: an amount, and a date to reach it by.
           </p>
         </Section>
       </main>

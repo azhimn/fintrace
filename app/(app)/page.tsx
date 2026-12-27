@@ -8,8 +8,11 @@ import {
   accountBalances,
   cycleDays,
   envelopeBalances,
+  goalPace,
   needsVsWants,
+  pairBalances,
   projectedRemainder,
+  savingsHeld,
   totalFunds,
   usableFunds,
 } from "@/lib/finance";
@@ -43,7 +46,9 @@ export default async function OverviewPage() {
   const [txns, plan] = cycle ? await Promise.all([dal.transactions(cycle.id), dal.planItems(cycle.id)]) : [[], []];
 
   const balances = accountBalances(accounts, txns);
-  const usable = usableFunds(accounts, balances);
+  const savingsIds = new Set(envelopes.filter((e) => e.isSavings).map((e) => e.id));
+  const inSavings = savingsHeld(accounts, pairBalances(accounts, txns), savingsIds);
+  const usable = usableFunds(accounts, balances) - inSavings;
   const total = totalFunds(balances);
   const own = accounts.filter((a) => a.kind !== "external" && !a.archived);
   const usableNames = own.filter((a) => a.countsAsUsable).map((a) => a.name);
@@ -51,6 +56,7 @@ export default async function OverviewPage() {
     envelopes.map((e) => e.id),
     txns,
     plan,
+    accounts,
   );
   const active = envelopes.filter((e) => {
     const b = budgets.get(e.id)!;
@@ -79,6 +85,7 @@ export default async function OverviewPage() {
             Usable funds{usableNames.length > 0 && ` · ${usableNames.join(", ")}`}
           </p>
           <Money value={usable} className="mt-0.5 block text-[2.125rem] leading-tight font-semibold tracking-[-0.01em]" />
+          {inSavings > 0 && <p className="text-[0.8125rem] text-kraft-ink">After {formatMoney(inSavings)} kept in savings</p>}
           <dl className="mt-2 grid grid-cols-2 gap-3 text-[0.8125rem]">
             <div>
               <dt className="text-kraft-ink">Total funds</dt>
@@ -132,7 +139,8 @@ export default async function OverviewPage() {
                 <ul className="rounded-panel bg-panel">
                   {active.map((e) => {
                     const b = budgets.get(e.id)!;
-                    const used = b.overBudget ? 1 : Math.min(b.used ?? 0, 1);
+                    // A savings Budget fills toward its goal; the rest fill as they're spent.
+                    const used = e.isSavings ? (e.goal ? goalPace(e.goal, b.remaining, null, date).progress : 0) : b.overBudget ? 1 : Math.min(b.used ?? 0, 1);
                     return (
                       <li key={e.id} className="border-t border-divider px-4 py-3 first:border-t-0">
                         <div className="flex items-center justify-between gap-4 text-[0.9375rem]">
@@ -146,13 +154,14 @@ export default async function OverviewPage() {
                             </span>
                           ) : (
                             <span>
-                              <Money value={b.remaining} /> <span className="text-sm text-muted-foreground">left</span>
+                              <Money value={b.remaining} />{" "}
+                              <span className="text-sm text-muted-foreground">{e.isSavings ? (e.goal ? `of ${formatMoney(e.goal)}` : "saved") : "left"}</span>
                             </span>
                           )}
                         </div>
                         <div
                           role="img"
-                          aria-label={`${formatMoney(b.spent)} spent of ${formatMoney(b.allocated)}`}
+                          aria-label={e.isSavings ? `${formatMoney(b.remaining)} saved${e.goal ? ` of ${formatMoney(e.goal)}` : ""}` : `${formatMoney(b.spent)} spent of ${formatMoney(b.allocated)}`}
                           className="mt-2 h-2 overflow-hidden rounded-full bg-track"
                         >
                           <div

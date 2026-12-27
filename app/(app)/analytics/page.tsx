@@ -6,7 +6,7 @@ import { AddressWindow, Band } from "@/components/shell/band";
 import { Empty, Money, Section } from "@/components/shell/bits";
 import { CycleStepper, pickCycle } from "@/components/shell/cycle-stepper";
 import { today } from "@/lib/calendar";
-import { cycleDays, dailySpending, lineTotal, needsVsWants, subcategoryAnalysis } from "@/lib/finance";
+import { cycleDays, dailySpending, lineTotal, needsVsWants, savingsFlow, subcategoryAnalysis } from "@/lib/finance";
 import { formatDate, formatMoney, formatPercent, formatQuantity } from "@/lib/format";
 import { rowToInput } from "@/lib/record";
 import { getDal } from "@/lib/session";
@@ -26,9 +26,10 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/analyt
   const dal = await getDal();
   const date = today();
   const params = await searchParams;
-  const [cycles, accounts, categories, subcategories, tags] = await Promise.all([
+  const [cycles, accounts, envelopes, categories, subcategories, tags] = await Promise.all([
     dal.cycles(),
     dal.accounts(),
+    dal.envelopes(),
     dal.categories(),
     dal.subcategories(),
     dal.tags(),
@@ -52,7 +53,7 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/analyt
   const before = new Map(subcategoryAnalysis(prevTxns, subcategories).map((c) => [c.categoryId, c.total]));
   const spent = expenses.reduce((s, c) => s + c.total, 0);
   const spentBefore = [...before.values()].reduce((s, t) => s + t, 0);
-  const saved = txns.filter((t) => !t.isOpening && t.type === "saving").reduce((s, t) => s + lineTotal(t), 0);
+  const flow = savingsFlow(txns, new Set(envelopes.filter((e) => e.isSavings).map((e) => e.id)));
 
   const daily = cycle ? dailySpending(txns, cycle) : [];
   const prevDaily = previous ? dailySpending(prevTxns, previous) : [];
@@ -106,7 +107,8 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/analyt
               <div>
                 <dt className="text-kraft-ink">Saved</dt>
                 <dd>
-                  <Money value={saved} />
+                  <Money value={flow.saved - flow.withdrawn} />
+                  {flow.withdrawn > 0 && <span className="block text-xs text-kraft-ink">after {formatMoney(flow.withdrawn)} taken out</span>}
                 </dd>
               </div>
               <div>

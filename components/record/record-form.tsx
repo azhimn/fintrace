@@ -525,7 +525,11 @@ export function RecordForm({ data, initial, plan, mode = "add", onDone, onClose,
                     legend={state.type === "transfer" ? "From" : "Paid from"}
                     funds={funds.sources}
                     value={state.sourceAccountId}
-                    onChange={(id) => set("sourceAccountId", id)}
+                    // A saving kept in your Funds stays in the Fund it came from.
+                    onChange={(id) => {
+                      setState((s) => ({ ...s, sourceAccountId: id, ...(s.type === "saving" && s.destAccountId !== funds.external && { destAccountId: id }) }));
+                      if (errors.sourceAccountId) setErrors((e) => ({ ...e, sourceAccountId: "" }));
+                    }}
                     error={errors.sourceAccountId}
                   />
                 )}
@@ -598,6 +602,28 @@ export function RecordForm({ data, initial, plan, mode = "add", onDone, onClose,
                             error={err("sourceEnvelopeId")}
                             wide={state.type !== "transfer"}
                           />
+                        )}
+                        {state.type === "saving" && (
+                          <Field label="Goes into" htmlFor={fid("saving-into")} error={err("destEnvelopeId")} wide>
+                            <select
+                              id={fid("saving-into")}
+                              value={state.destAccountId === funds.external ? "" : state.destEnvelopeId}
+                              onChange={(e) => {
+                                const into = e.target.value;
+                                setState((s) => ({ ...s, destAccountId: into ? s.sourceAccountId : funds.external, destEnvelopeId: into }));
+                              }}
+                              className={fieldClass}
+                            >
+                              <option value="">Leaves your Funds (External)</option>
+                              {data.envelopes
+                                .filter((e) => e.isSavings)
+                                .map((e) => (
+                                  <option key={e.id} value={e.id}>
+                                    {e.name}, kept in this Fund
+                                  </option>
+                                ))}
+                            </select>
+                          </Field>
                         )}
                         {(state.type === "income" || state.type === "transfer") && (
                           <EnvelopeSelect
@@ -840,6 +866,9 @@ function moreSummary(s: State, data: RecordData) {
   const parts = [s.date && s.date !== today() ? formatDate(s.date) : null];
   const env = data.envelopes.find((e) => e.id === (s.type === "income" ? s.destEnvelopeId : s.sourceEnvelopeId));
   if (env && !env.isSystem) parts.push(env.name);
+  const kept = s.type === "saving" && data.accounts.find((a) => a.id === s.destAccountId)?.kind !== "external";
+  const into = kept && data.envelopes.find((e) => e.isSavings && e.id === s.destEnvelopeId);
+  if (into) parts.push(`into ${into.name}`);
   const sub = data.categories.flatMap((c) => c.subs).find((x) => x.id === s.subcategoryId);
   if (sub) parts.push(sub.name);
   return parts.filter(Boolean).join(" · ") || "Date, Budget, category";

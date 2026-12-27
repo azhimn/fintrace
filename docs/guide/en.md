@@ -5,7 +5,7 @@ fintrace tracks your money one pay cycle at a time. Each Fund is a wallet or ban
 - **Cycle**: the days from one pay day to the day before the next.
 - **Fund**: where money sits, like Cash, a bank or an e-wallet.
 - **Budget**: what money is set aside for. New money lands in **Unallocated** until you allocate it.
-- **Usable funds**: money in the Funds marked usable, minus each one's minimum balance.
+- **Usable funds**: money in the Funds marked usable, minus each one's minimum balance and what your savings Budgets hold there.
 - **Needs or Wants**: a label on each spend, used by Analytics.
 
 ## Start your first cycle
@@ -81,6 +81,12 @@ Income lands in **Unallocated**. Move it into Budgets so each one shows what you
 5. Save. Undo is in the toast.
 
 A Budget that goes below zero shows in red.
+
+### Savings
+
+Turn on **Savings Budget** for a Budget in **Settings › Budgets** to keep savings in it, like Tuition in a Jago pocket. You can also give it a goal amount and a date to reach it by. Savings Budgets show in their own list on **Budgets**, with progress toward the goal and about how much to put in each month. Usable funds leaves their money out.
+
+To save, record a **Saving** and pick the savings Budget under **More › Goes into**. The money stays in the Fund it came from and moves out of its Budget, Unallocated by default. Pick **Leaves your Funds** when it really goes elsewhere, like a broker you don't track as a Fund. Allocating into a savings Budget works too, and Analytics counts both as saved.
 
 ## Plan the cycle
 

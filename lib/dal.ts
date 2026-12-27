@@ -190,7 +190,7 @@ export function scopedTo(db: Db, userId: string) {
   async function check(input: unknown, cycleId: string | null) {
     const [accts, envs, subs, plan] = await Promise.all([
       db.select({ id: accounts.id, kind: accounts.kind }).from(accounts).where(eq(accounts.userId, userId)),
-      db.select({ id: envelopes.id, isSystem: envelopes.isSystem }).from(envelopes).where(eq(envelopes.userId, userId)),
+      db.select({ id: envelopes.id, isSystem: envelopes.isSystem, isSavings: envelopes.isSavings }).from(envelopes).where(eq(envelopes.userId, userId)),
       db
         .select({
           id: subcategories.id,
@@ -848,6 +848,18 @@ export function scopedTo(db: Db, userId: string) {
       if (!existing) return "That borrow doesn't exist";
       if (existing.settled) return "Settled borrows can't change";
       if (await lockedBorrow(id)) return "Its money is in a closed cycle, so it can't change";
+      // Rebuilding assumes its money is what the row says. Rows set up by hand (the Lent Out clean-up)
+      // moved a different amount or Fund, and a rebuild would move that money twice.
+      const money = await db
+        .select({ amount: transactions.amount, source: transactions.sourceAccountId, dest: transactions.destAccountId })
+        .from(transactions)
+        .where(eq(transactions.borrowId, id));
+      const fund = (m: (typeof money)[number]) => (existing.amount > 0 ? m.source : m.dest);
+      if (
+        money.length &&
+        (money.reduce((s, m) => s + m.amount, 0) !== Math.abs(existing.amount) || money.some((m) => fund(m) !== existing.sourceAccountId))
+      )
+        return "This borrow's money doesn't match it, so it can't be edited. Use Paid back, or delete it and add it again";
       const built = await buildBorrow(input);
       if (typeof built === "string") return built;
       if (built.row.lender !== existing.lender || built.row.lendee !== existing.lendee)
@@ -946,7 +958,10 @@ export function scopedTo(db: Db, userId: string) {
 
     /** Adds a Budget (id null) with the least used pastel, or renames or restyles one. */
     saveEnvelope: async (id: string | null, input: unknown) => {
-      const parsed = z.object({ ...look, name: name("Budget") }).partial().safeParse(input);
+      const parsed = z
+        .object({ ...look, name: name("Budget"), isSavings: z.boolean(), goal: z.number().int().min(1).max(MONEY).nullable(), goalDate: z.iso.date().nullable() })
+        .partial()
+        .safeParse(input);
       if (!parsed.success) return problem(parsed.error);
       if (id === null) {
         if (!parsed.data.name) return "Name the Budget";

@@ -60,14 +60,15 @@ const own = (kind: Kind) => kind !== "external";
 export function pairingError(type: RecordType, source: Kind, dest: Kind) {
   if (type === "income") return !own(source) && own(dest) ? null : "Income comes from External into one of your Funds";
   if (type === "transfer") return own(source) && own(dest) ? null : "A transfer moves money between two of your Funds";
-  const name = type === "saving" ? "A saving" : "An expense";
-  return own(source) && !own(dest) ? null : `${name} goes from one of your Funds to External`;
+  // A saving either leaves (to External) or stays in one of your Funds, in a savings Budget.
+  if (type === "saving") return own(source) ? null : "A saving comes from one of your Funds";
+  return own(source) && !own(dest) ? null : "An expense goes from one of your Funds to External";
 }
 
 /** The signed-in user's own rows that a transaction may point at. */
 export type Refs = {
   accounts: { id: string; kind: Kind }[];
-  envelopes: { id: string; isSystem: boolean }[];
+  envelopes: { id: string; isSystem: boolean; isSavings: boolean }[];
   subcategories: { id: string; defaultClassification: "needs" | "wants" | null; defaultEnvelopeId: string | null }[];
   planItems: { id: string }[];
 };
@@ -80,6 +81,7 @@ export type Refs = {
 export function recordSchema(refs: Refs) {
   const accounts = new Map(refs.accounts.map((a) => [a.id, a]));
   const envelopes = new Set(refs.envelopes.map((e) => e.id));
+  const savings = new Set(refs.envelopes.filter((e) => e.isSavings).map((e) => e.id));
   const subcategories = new Map(refs.subcategories.map((s) => [s.id, s]));
   const planItems = new Set(refs.planItems.map((p) => p.id));
   const unallocated = refs.envelopes.find((e) => e.isSystem)?.id ?? null;
@@ -100,6 +102,10 @@ export function recordSchema(refs: Refs) {
       if (source && dest) {
         const error = pairingError(r.type, source.kind, dest.kind);
         if (error) issue(r.type === "income" ? "destAccountId" : "sourceAccountId", error);
+        if (r.type === "saving" && own(dest.kind) && !(r.destEnvelopeId && savings.has(r.destEnvelopeId)))
+          issue("destEnvelopeId", "Pick the savings Budget it goes into");
+        if (r.type === "saving" && own(dest.kind) && r.sourceEnvelopeId && savings.has(r.sourceEnvelopeId))
+          issue("sourceEnvelopeId", "Save from a Budget that isn't savings");
       }
     })
     .transform((r) => {

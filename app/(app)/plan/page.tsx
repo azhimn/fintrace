@@ -39,7 +39,7 @@ export default async function PlanPage({ searchParams }: PageProps<"/plan">) {
   // Ordered by sort_no (plan) and by date, then created_at (transactions), as lib/finance expects.
   const [plan, txns] = await Promise.all([dal.planItems(cycle.id), dal.transactions(cycle.id)]);
   const expected = runningBalance(plan);
-  const vs = planVsActual([], plan, txns).items;
+  const vs = planVsActual([], plan, txns, accounts).items;
   const names = new Map(accounts.map((a) => [a.id, a.name]));
   const budgets = new Map(envelopes.map((e) => [e.id, { name: e.name, hue: envelopeHue(e), icon: iconOf(e, "wallet") }]));
   const sum = (types: string[]) => plan.filter((p) => types.includes(p.type)).reduce((s, p) => s + lineTotal(p), 0);

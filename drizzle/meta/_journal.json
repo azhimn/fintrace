@@ -57,6 +57,13 @@
       "when": 1798324509575,
       "tag": "0007_borrow_link",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798347736185,
+      "tag": "0008_savings_budgets",
+      "breakpoints": true
     }
   ]
 }

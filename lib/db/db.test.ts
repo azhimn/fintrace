@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { beforeAll, describe, expect, it } from "vitest";
 import { scopedTo } from "../dal";
-import { accountBalances, envelopeBalances, lineTotal, repaySplit } from "../finance";
+import { accountBalances, envelopeBalances, lineTotal, pairBalances, repaySplit, savingsHeld } from "../finance";
 import type { Db } from "./index";
 import { accounts, categories, cycles, envelopes, settings, subcategories, transactions, wishlist } from "./schema";
 import { changePassword, createUser, deleteUser, listUsers, renameUser, resetPassword } from "../users";
@@ -496,7 +496,7 @@ describe("M5 supporting screens", () => {
     const unallocated = envs.find((e) => e.isSystem)!.id;
     const state = async () => {
       const txns = await dal.transactions(cycle.id);
-      return { cash: accountBalances(accts, txns).get(cash), budgets: envelopeBalances(ids, txns, []) };
+      return { cash: accountBalances(accts, txns).get(cash), budgets: envelopeBalances(ids, txns, [], accts) };
     };
     const before = await state();
     const spent = async () => (await dal.summarizeTransactions({ cycle: cycle.id })).spent;
@@ -539,7 +539,7 @@ describe("M5 supporting screens", () => {
     const state = async () => {
       const txns = await dal.transactions(cycle.id);
       const funds = accountBalances(accts, txns);
-      const budgets = envelopeBalances([meal, fuel], txns, []);
+      const budgets = envelopeBalances([meal, fuel], txns, [], accts);
       return { cash: funds.get(cash), mandiri: funds.get(mandiri), meal: budgets.get(meal)!.remaining, fuel: budgets.get(fuel)!.remaining };
     };
     const before = await state();
@@ -558,6 +558,11 @@ describe("M5 supporting screens", () => {
     expect(await dal.updateBorrow(vera.id, { ...lend, direction: "in" })).toMatch(/delete it/);
     expect(await dal.updateBorrow(vera.id, { ...lend, date: "2040-01-01" })).toMatch(/No cycle/);
     expect(await scopedTo(db, bob).updateBorrow(vera.id, lend)).toMatch(/doesn't exist/);
+    // A borrow whose money was set up by hand (another Fund or amount) refuses a rebuild.
+    const [record] = (await dal.transactions(cycle.id)).filter((t) => t.borrowId === vera.id);
+    await db.update(transactions).set({ amount: 50_000 }).where(eq(transactions.id, record.id));
+    expect(await dal.updateBorrow(vera.id, { ...lend, amount: 70_000, sourceAccountId: mandiri, envelopeId: fuel })).toMatch(/doesn't match/);
+    await db.update(transactions).set({ amount: 70_000 }).where(eq(transactions.id, record.id));
     // Turning it tally-only removes its money.
     expect(await dal.updateBorrow(vera.id, { ...lend, sourceAccountId: null, envelopeId: null })).toBeNull();
     expect((await dal.transactions(cycle.id)).some((t) => t.borrowId === vera.id)).toBe(false);
@@ -572,7 +577,7 @@ describe("M5 supporting screens", () => {
     const meal = envs.find((e) => e.name === "Meal")!.id;
     const state = async () => {
       const txns = await dal.transactions(cycle.id);
-      return { cash: accountBalances(accts, txns).get(cash), meal: envelopeBalances([meal], txns, []).get(meal)! };
+      return { cash: accountBalances(accts, txns).get(cash), meal: envelopeBalances([meal], txns, [], accts).get(meal)! };
     };
     const before = await state();
     // Borrowed into Meal, then the item menu's Paid back: Money out from the same Fund and Budget.
@@ -607,6 +612,36 @@ describe("M5 supporting screens", () => {
     expect(await scopedTo(db, bob).setAcquired(id, true)).toBe(false);
     expect(await dal.setAcquired(id, true)).toBe(true);
     expect(await dal.saveWish({ ...wish, id: crypto.randomUUID(), discount: 2_000_000 })).toMatch(/discount/);
+  });
+
+  it("keeps a saving in its Fund, in a savings Budget, and carries it into the next cycle", async () => {
+    const erin = scopedTo(db, (await seedUser(db, "saver", "hash")).userId);
+    expect(await erin.startCycle("2035-01-25", "2035-01-25", 25)).toBeNull();
+    const accts = await erin.accounts();
+    const [jago, external] = [accts.find((a) => a.name === "Jago")!.id, accts.find((a) => a.kind === "external")!.id];
+    expect(await erin.saveEnvelope(null, { name: "Tuition" })).toBeNull();
+    const envs = await erin.envelopes();
+    const [tuition, meal] = [envs.find((e) => e.name === "Tuition")!.id, envs.find((e) => e.name === "Meal")!.id];
+    expect(await erin.saveEnvelope(tuition, { goal: 0 })).toMatch(/./);
+    expect(await erin.saveEnvelope(tuition, { isSavings: true, goal: 5_000_000, goalDate: "2035-07-25" })).toBeNull();
+    expect((await erin.envelopes()).find((e) => e.id === tuition)).toMatchObject({ isSavings: true, goal: 5_000_000, goalDate: "2035-07-25" });
+
+    const base = { item: "Pay", type: "income", sourceAccountId: external, destAccountId: jago, amount: 1_000_000, date: "2035-01-25" };
+    expect(await erin.addTransaction({ ...base, id: crypto.randomUUID() })).toEqual({ ok: true });
+    const save = { ...base, item: "Tuition", type: "saving", sourceAccountId: jago, amount: 300_000 };
+    expect(await erin.addTransaction({ ...save, id: crypto.randomUUID(), destEnvelopeId: meal })).toMatchObject({ ok: false });
+    expect(await erin.addTransaction({ ...save, id: crypto.randomUUID(), destEnvelopeId: tuition })).toEqual({ ok: true });
+
+    const [cycle] = await erin.cycles();
+    const txns = await erin.transactions(cycle.id);
+    expect(accountBalances(accts, txns).get(jago)).toBe(1_000_000);
+    expect(envelopeBalances([tuition], txns, [], accts).get(tuition)).toMatchObject({ allocated: 300_000, spent: 0, remaining: 300_000 });
+    expect(savingsHeld(accts, pairBalances(accts, txns), new Set([tuition]))).toBe(300_000);
+
+    expect(await erin.closeCycle(cycle.id, "2035-02-25", 25)).toMatchObject({ error: null });
+    const [next] = await erin.cycles();
+    const opening = (await erin.transactions(next.id)).filter((t) => t.isOpening);
+    expect(opening.find((t) => t.destEnvelopeId === tuition)).toMatchObject({ destAccountId: jago, amount: 300_000 });
   });
 
   it("gives a new Budget its own hue and keeps hues through a reorder", async () => {

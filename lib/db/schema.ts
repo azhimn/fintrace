@@ -127,6 +127,10 @@ export const envelopes = pgTable(
     // Index into the Budget pastels, fixed at creation so reordering never recolours a Budget.
     hue: smallint("hue").notNull().default(0),
     icon: text("icon"),
+    // Savings Budgets are left out of Usable funds and show progress toward their goal.
+    isSavings: boolean("is_savings").notNull().default(false),
+    goal: rupiah("goal"),
+    goalDate: date("goal_date"),
   },
   (t) => [index("envelopes_user_idx").on(t.userId)],
 );
