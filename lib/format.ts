@@ -20,6 +20,10 @@ export const formatPercent = (ratio: number) => percent.format(ratio);
 /** A Postgres date ('2026-09-25') gives 'Fri, Sep 25'. UTC on both sides keeps the day from shifting. */
 export const formatDate = (isoDate: string) => shortDate.format(new Date(`${isoDate}T00:00:00Z`));
 
+const monthYear = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+/** '2027-06-27' gives 'Jun 27, 2027', for dates that may be in another year, like a savings goal. */
+export const formatLongDate = (isoDate: string) => monthYear.format(new Date(`${isoDate}T00:00:00Z`));
+
 const SUFFIXES: Record<string, number> = { rb: 1_000, k: 1_000, jt: 1_000_000, m: 1_000_000 };
 const AMOUNT = /^(-?)(?:rp\.?)?(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+))?(rb|k|jt|m)?$/;
 

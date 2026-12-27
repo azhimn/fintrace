@@ -33,6 +33,9 @@ export function lineTotal({ quantity, amount, discount }: Line) {
 }
 
 const isSpend = (t: Flow) => t.type === "expense" || t.type === "saving";
+/** A saving into one of your own Funds keeps the money: it moves into a savings Budget instead of leaving. */
+const kept = (t: Flow, own: Set<string>) => t.type === "saving" && own.has(t.destAccountId);
+const ownIds = (accts: Account[]) => new Set(accts.filter((a) => a.kind !== "external").map((a) => a.id));
 /** Money a borrow moved: it leaves or reaches Funds and Budgets but is neither spending nor income. */
 const isLoan = (t: { borrowId?: string | null }) => !!t.borrowId;
 
@@ -56,8 +59,9 @@ function accountDelta(t: Txn, id: string) {
   const into = t.destAccountId === id;
   const outOf = t.sourceAccountId === id;
   if (t.type === "income") return into ? total : 0;
-  if (t.type === "transfer") return into === outOf ? 0 : into ? total : -total;
-  return outOf ? -total : 0; // expense and saving; a saving's destination is ignored
+  // A saving into External never reaches a balance, so it only leaves; into your own Fund it moves.
+  if (t.type === "transfer" || t.type === "saving") return into === outOf ? 0 : into ? total : -total;
+  return outOf ? -total : 0;
 }
 
 /** Balance per non-external account. */
@@ -111,9 +115,11 @@ export type EnvelopeBalance = {
  * Per envelope id. Rows with a null envelope are not counted: the write path fills in
  * Unallocated (SPEC section 3).
  */
-export function envelopeBalances(envelopeIds: string[], txns: Txn[], plan: PlanItem[]) {
+export function envelopeBalances(envelopeIds: string[], txns: Txn[], plan: PlanItem[], accts: Account[]) {
+  const own = ownIds(accts);
   // A transfer within one envelope (between accounts) neither adds nor moves money out.
   const crosses = (t: Flow) => t.sourceEnvelopeId !== t.destEnvelopeId;
+  const moves = (t: Txn) => (t.type === "transfer" || kept(t, own)) && crosses(t);
   return new Map(
     envelopeIds.map((id): [string, EnvelopeBalance] => {
       const sum = (rows: Flow[]) => rows.reduce((s, t) => s + lineTotal(t), 0);
@@ -122,16 +128,16 @@ export function envelopeBalances(envelopeIds: string[], txns: Txn[], plan: PlanI
         txns.filter(
           (t) =>
             t.destEnvelopeId === id &&
-            (t.isOpening || t.type === "income" || (t.type === "transfer" && crosses(t))),
+            (t.isOpening || t.type === "income" || moves(t)),
         ),
       );
-      const spent = sum(txns.filter((t) => !t.isOpening && !isLoan(t) && isSpend(t) && t.sourceEnvelopeId === id));
+      const spent = sum(txns.filter((t) => !t.isOpening && !isLoan(t) && isSpend(t) && !kept(t, own) && t.sourceEnvelopeId === id));
       const movedOut = sum(
         txns.filter(
           (t) =>
             !t.isOpening &&
             t.sourceEnvelopeId === id &&
-            ((t.type === "transfer" && crosses(t)) || (isLoan(t) && isSpend(t))),
+            (moves(t) || (isLoan(t) && isSpend(t))),
         ),
       );
       const remaining = allocated - spent - movedOut;
@@ -213,12 +219,12 @@ export function subcategoryAnalysis(txns: Txn[], subs: Subcategory[], tag?: stri
 }
 
 /** variance = planned − actual, so a positive variance is money not yet used. */
-export function planVsActual(envelopeIds: string[], plan: PlanItem[], txns: Txn[]) {
+export function planVsActual(envelopeIds: string[], plan: PlanItem[], txns: Txn[], accts: Account[]) {
   const linked = tally(
     txns.filter((t) => !t.isOpening && t.planItemId),
     (t) => t.planItemId,
   );
-  const envelopes = envelopeBalances(envelopeIds, txns, plan);
+  const envelopes = envelopeBalances(envelopeIds, txns, plan, accts);
   return {
     items: plan.map((p) => {
       const planned = lineTotal(p);
@@ -251,7 +257,7 @@ export function borrowBalances(rows: Borrow[], self: string) {
  * Close cycle carries each non-zero pair into the next cycle as an opening row.
  */
 export function pairBalances(accts: Account[], txns: Txn[]) {
-  const own = new Set(accts.filter((a) => a.kind !== "external").map((a) => a.id));
+  const own = ownIds(accts);
   const out = new Map<string, number>();
   const add = (account: string, envelope: string | null, amount: number) => {
     if (!own.has(account)) return;
@@ -261,7 +267,7 @@ export function pairBalances(accts: Account[], txns: Txn[]) {
   for (const t of txns) {
     const total = lineTotal(t);
     if (t.isOpening || t.type === "income") add(t.destAccountId, t.destEnvelopeId, total);
-    else if (isSpend(t)) add(t.sourceAccountId, t.sourceEnvelopeId, -total);
+    else if (isSpend(t) && !kept(t, own)) add(t.sourceAccountId, t.sourceEnvelopeId, -total);
     else {
       add(t.sourceAccountId, t.sourceEnvelopeId, -total);
       add(t.destAccountId, t.destEnvelopeId, total);
@@ -341,4 +347,49 @@ export function repaySplit(rows: Row<typeof borrows, "amount" | "date" | "envelo
   }
   add(null, left);
   return [...out].map(([envelopeId, amount]) => ({ envelopeId, amount }));
+}
+
+/** What savings Budgets hold in Funds that count as usable, so Usable funds can leave it out. */
+export function savingsHeld(accts: Account[], pairs: Map<string, number>, savingsIds: Set<string>) {
+  const usable = new Set(accts.filter((a) => a.countsAsUsable).map((a) => a.id));
+  let held = 0;
+  for (const [key, value] of pairs) {
+    const [account, envelope] = key.split("|");
+    if (usable.has(account) && savingsIds.has(envelope)) held += value;
+  }
+  return Math.max(0, held);
+}
+
+/**
+ * Money saved and withdrawn over a cycle. Saved: every saving record, plus Budget moves into a
+ * savings Budget from one that isn't. Withdrawn: moves the other way. Spending from a savings
+ * Budget (paying the tuition) is what it was saved for, so it counts as neither.
+ */
+export function savingsFlow(txns: Txn[], savingsIds: Set<string>) {
+  let saved = 0;
+  let withdrawn = 0;
+  for (const t of txns) {
+    if (t.isOpening || isLoan(t)) continue;
+    const from = savingsIds.has(t.sourceEnvelopeId ?? "");
+    const into = savingsIds.has(t.destEnvelopeId ?? "");
+    if (t.type === "saving") saved += lineTotal(t);
+    else if (t.type === "transfer" && into && !from) saved += lineTotal(t);
+    else if (t.type === "transfer" && from && !into) withdrawn += lineTotal(t);
+  }
+  return { saved, withdrawn };
+}
+
+/**
+ * Progress toward a savings goal and, with a target date, about how much to save each month to
+ * reach it. Cycles follow pay day, so months are the honest unit. Past the date, perMonth is what's left.
+ */
+export function goalPace(goal: number, held: number, goalDate: string | null, date: string) {
+  const left = Math.max(0, goal - held);
+  const progress = goal > 0 ? Math.min(1, Math.max(0, held) / goal) : 0;
+  if (!goalDate) return { left, progress, months: null, perMonth: null, pastDue: false };
+  const [y1, m1, d1] = date.split("-").map(Number);
+  const [y2, m2, d2] = goalDate.split("-").map(Number);
+  const months = (y2 - y1) * 12 + (m2 - m1) + (d2 >= d1 ? 0 : -1);
+  const pastDue = goalDate < date && left > 0;
+  return { left, progress, months: Math.max(0, months), perMonth: Math.ceil(left / Math.max(1, months)), pastDue };
 }

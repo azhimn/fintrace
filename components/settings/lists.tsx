@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 type Kind = "bank" | "e_wallet" | "cash" | "external";
 type Look = { icon: string | null; hue: number };
 export type Fund = Look & { id: string; name: string; kind: Kind; minBalance: number; countsAsUsable: boolean; archived: boolean };
-export type Budget = Look & { id: string; name: string; isSystem: boolean };
+export type Budget = Look & { id: string; name: string; isSystem: boolean; isSavings?: boolean; goal?: number | null; goalDate?: string | null };
 export type Category = Look & {
   id: string;
   name: string;
@@ -340,8 +340,9 @@ export function BudgetSettings({ budgets }: { budgets: Budget[] }) {
 }
 
 function BudgetRow({ budget, up, down }: { budget: Budget; up: string[] | null; down: string[] | null }) {
-  const { run, alert } = useAction();
+  const { run, pending, alert } = useAction();
   const { nameId, picker, actions } = useRowEdit();
+  const [goal, setGoal] = useState(budget.goal ? formatAmountInput(String(budget.goal)) : "");
   return (
     <ViewTransition name={`row-${budget.id}`} share="row-move" update="row-move">
       <li className="border-t border-divider py-1.5 pr-1 pl-2 first:border-t-0">
@@ -372,6 +373,51 @@ function BudgetRow({ budget, up, down }: { budget: Budget; up: string[] | null; 
             }
           />
         </div>
+        {!budget.isSystem && (
+          <div className="mr-3 ml-2">
+            <SwitchRow
+              checked={!!budget.isSavings}
+              disabled={pending}
+              onChange={(isSavings) => run(() => saveEnvelope(budget.id, { isSavings }), isSavings ? `${budget.name} is savings` : undefined)}
+            >
+              Savings Budget
+            </SwitchRow>
+            {budget.isSavings && (
+              <div className="mt-1 mb-2 grid grid-cols-2 gap-2">
+                <label className="relative">
+                  <span className={sr}>Goal for {budget.name}</span>
+                  <span aria-hidden className="pointer-events-none absolute top-2.5 left-3 text-sm text-muted-foreground">
+                    Goal
+                  </span>
+                  <input
+                    value={goal}
+                    onChange={(e) => setGoal(formatAmountInput(e.target.value))}
+                    onBlur={() => {
+                      const value = goal.trim() ? parseAmount(goal) : null;
+                      if (goal.trim() && (value === null || value <= 0)) return run(async () => "Enter a goal like 5jt, or leave it empty");
+                      if (value !== (budget.goal ?? null)) run(() => saveEnvelope(budget.id, { goal: value }), value ? `Goal set for ${budget.name}` : "Goal removed");
+                    }}
+                    onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                    inputMode="numeric"
+                    autoComplete="off"
+                    placeholder="None"
+                    className={cn(fieldClass, "figure pl-14")}
+                  />
+                </label>
+                <label>
+                  <span className={sr}>Goal date for {budget.name}</span>
+                  <input
+                    type="date"
+                    value={budget.goalDate ?? ""}
+                    disabled={pending}
+                    onChange={(e) => run(() => saveEnvelope(budget.id, { goalDate: e.target.value || null }))}
+                    className={fieldClass}
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+        )}
         {alert && <div className="mt-1 mr-3 mb-1.5">{alert}</div>}
       </li>
     </ViewTransition>

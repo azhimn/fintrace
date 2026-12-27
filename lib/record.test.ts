@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { pairingError, recordSchema, type Refs } from "./record";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const [cash, jago, external, meal, unallocated, coffee] = [1, 2, 3, 4, 5, 6].map(id);
+const [cash, jago, external, meal, unallocated, coffee, tuition] = [1, 2, 3, 4, 5, 6, 7].map(id);
 const refs: Refs = {
   accounts: [
     { id: cash, kind: "cash" },
@@ -10,8 +10,9 @@ const refs: Refs = {
     { id: external, kind: "external" },
   ],
   envelopes: [
-    { id: meal, isSystem: false },
-    { id: unallocated, isSystem: true },
+    { id: meal, isSystem: false, isSavings: false },
+    { id: unallocated, isSystem: true, isSavings: false },
+    { id: tuition, isSystem: false, isSavings: true },
   ],
   subcategories: [{ id: coffee, defaultClassification: "wants", defaultEnvelopeId: meal }],
   planItems: [],
@@ -23,17 +24,33 @@ const paths = (over: object) => {
   return r.success ? [] : r.error.issues.map((i) => i.path[0]);
 };
 
+describe("saving into one of your Funds", () => {
+  const saving = { type: "saving", sourceAccountId: jago, destAccountId: jago };
+  it("needs a savings Budget to go into", () => {
+    expect(paths(saving)).toEqual(["destEnvelopeId"]);
+    expect(paths({ ...saving, destEnvelopeId: meal })).toEqual(["destEnvelopeId"]);
+    expect(parse({ ...saving, destEnvelopeId: tuition }).data).toMatchObject({ sourceEnvelopeId: unallocated, destEnvelopeId: tuition });
+  });
+  it("can't come from a savings Budget", () => {
+    expect(paths({ ...saving, sourceEnvelopeId: tuition, destEnvelopeId: tuition })).toEqual(["sourceEnvelopeId"]);
+  });
+  it("leaves the old meaning alone for a saving to External", () => {
+    expect(paths({ type: "saving", destEnvelopeId: null })).toEqual([]);
+  });
+});
+
 describe("pairingError", () => {
   it("accepts the section 3 pairings", () => {
     expect(pairingError("income", "external", "bank")).toBeNull();
     expect(pairingError("expense", "cash", "external")).toBeNull();
     expect(pairingError("saving", "bank", "external")).toBeNull();
+    expect(pairingError("saving", "bank", "bank")).toBeNull();
     expect(pairingError("transfer", "bank", "cash")).toBeNull();
   });
   it("rejects the rest", () => {
     expect(pairingError("income", "bank", "cash")).toMatch(/External/);
     expect(pairingError("expense", "external", "cash")).toMatch(/External/);
-    expect(pairingError("saving", "bank", "bank")).toMatch(/saving/i);
+    expect(pairingError("saving", "external", "bank")).toMatch(/saving/i);
     expect(pairingError("transfer", "bank", "external")).toMatch(/two of your Funds/);
   });
 });

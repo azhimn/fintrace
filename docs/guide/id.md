@@ -7,7 +7,7 @@ Tampilan aplikasi berbahasa Inggris, jadi nama tombol di panduan ini ditulis sep
 - **Cycle**: hari-hari dari satu tanggal gajian sampai sehari sebelum gajian berikutnya.
 - **Fund**: tempat uang berada, misalnya Cash, bank atau e-wallet.
 - **Budget**: tujuan uang disisihkan. Uang baru masuk ke **Unallocated** sampai kamu membaginya.
-- **Usable funds**: uang di Fund yang ditandai bisa dipakai, dikurangi saldo minimum masing-masing.
+- **Usable funds**: uang di Fund yang ditandai bisa dipakai, dikurangi saldo minimum masing-masing dan isi Budget tabungan di Fund itu.
 - **Needs or Wants**: label kebutuhan atau keinginan di setiap pengeluaran, dipakai di Analytics.
 
 ## Mulai siklus pertama
@@ -83,6 +83,12 @@ Pemasukan masuk ke **Unallocated**. Pindahkan ke Budget supaya setiap Budget men
 5. Simpan. Tombol Undo ada di notifikasi.
 
 Budget yang kurang dari nol tampil merah.
+
+### Tabungan
+
+Nyalakan **Savings Budget** pada sebuah Budget di **Settings › Budgets** untuk menyimpan tabungan di situ, misalnya Tuition di kantong Jago. Kamu juga bisa memberi target jumlah dan tanggal tercapainya. Budget tabungan tampil di daftar tersendiri di **Budgets**, lengkap dengan kemajuan menuju target dan kira-kira berapa yang perlu disisihkan tiap bulan. Usable funds tidak menghitung uangnya.
+
+Untuk menabung, catat **Saving** lalu pilih Budget tabungannya di **More › Goes into**. Uangnya tetap di Fund asalnya dan pindah dari Budget asalnya, biasanya Unallocated. Pilih **Leaves your Funds** kalau uangnya benar-benar keluar, misalnya ke broker yang tidak kamu catat sebagai Fund. Allocate ke Budget tabungan juga bisa, dan Analytics menghitung keduanya sebagai tabungan.
 
 ## Rencanakan siklus
 

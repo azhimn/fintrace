@@ -118,6 +118,8 @@ export function BatchEntry({ onClose }: { onClose: () => void }) {
   const inputOf = (r: Row) => {
     const own = r.fund || head.sourceAccountId;
     const transfer = r.type === "transfer";
+    // `~` with a savings Budget keeps the money in its Fund and moves it there, out of Unallocated.
+    const keep = r.type === "saving" && data.envelopes.some((e) => e.isSavings && e.id === r.envelopeId);
     return toInput({
       ...head,
       id: r.id,
@@ -125,9 +127,9 @@ export function BatchEntry({ onClose }: { onClose: () => void }) {
       item: r.item,
       amount: r.amount,
       sourceAccountId: r.type === "income" ? funds.external : own,
-      destAccountId: r.type === "income" ? own : transfer ? r.toFund : funds.external,
+      destAccountId: r.type === "income" || keep ? own : transfer ? r.toFund : funds.external,
       subcategoryId: transfer ? "" : r.subcategoryId,
-      sourceEnvelopeId: transfer ? "" : r.envelopeId,
+      sourceEnvelopeId: transfer || keep ? "" : r.envelopeId,
       destEnvelopeId: transfer ? "" : r.envelopeId,
       classification: "",
       planItemId: null,
@@ -261,7 +263,8 @@ export function BatchEntry({ onClose }: { onClose: () => void }) {
         <div className="flex flex-col gap-2">
           <label htmlFor={fid("paste")} className="px-1 text-[0.8125rem] text-muted-foreground">
             One record per line: item and amount (either order), then category, Budget and Fund if you like, separated by tabs or semicolons.
-            Start with + for income, ~ for saving or = for a transfer; plain lines are expenses. A transfer lists Funds
+            Start with + for income, ~ for saving or = for a transfer; plain lines are expenses. A saving with a savings Budget stays in
+            its Fund and goes into that Budget. A transfer lists Funds
             instead: &quot;=Top up; 100k; Gopay&quot;, or from and to: &quot;=Move; 1jt; Jago; Cash&quot;.
           </label>
           <textarea

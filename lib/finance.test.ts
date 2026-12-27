@@ -11,6 +11,7 @@ import {
   cycleDays,
   dailySpending,
   envelopeBalances,
+  goalPace,
   lineTotal,
   needsVsWants,
   pairBalances,
@@ -18,6 +19,8 @@ import {
   projectedRemainder,
   reconcile,
   runningBalance,
+  savingsFlow,
+  savingsHeld,
   subcategoryAnalysis,
   totalFunds,
   usableFunds,
@@ -116,9 +119,10 @@ describe("account balances", () => {
     expect(balances.has("external")).toBe(false);
   });
 
-  it("deducts a saving from the source only", () => {
-    const saving = row({ type: "saving", sourceAccountId: "mandiri", destAccountId: "jago", amount: 1_000 });
-    expect(Object.fromEntries(accountBalances(accounts, [saving]))).toMatchObject({ mandiri: -1_000, jago: 0 });
+  it("takes a saving to External out of its Fund, and keeps one into your own Fund", () => {
+    const out = row({ type: "saving", sourceAccountId: "mandiri", destAccountId: "external", amount: 1_000 });
+    const kept = row({ type: "saving", sourceAccountId: "jago", destAccountId: "jago", destEnvelopeId: "investment", amount: 1_000 });
+    expect(Object.fromEntries(accountBalances(accounts, [out, kept]))).toMatchObject({ mandiri: -1_000, jago: 0 });
   });
 });
 
@@ -147,7 +151,7 @@ describe("running balance", () => {
 });
 
 describe("envelope balances", () => {
-  const envs = envelopeBalances(envelopes, txns, plan);
+  const envs = envelopeBalances(envelopes, txns, plan, accounts);
 
   it("computes planned, allocated, spent, moved out and remaining", () => {
     expect(envs.get("unallocated")).toEqual({
@@ -177,14 +181,14 @@ describe("envelope balances", () => {
       ...txns,
       row({ type: "transfer", sourceAccountId: "jago", sourceEnvelopeId: "fuel", destAccountId: "jago", destEnvelopeId: "meal", amount: 100_000 }),
       row({ type: "expense", sourceAccountId: "jago", sourceEnvelopeId: "fuel", destAccountId: "external", amount: 80_000 }),
-    ], []).get("fuel")!;
+    ], [], accounts).get("fuel")!;
     expect(over).toMatchObject({ movedOut: 100_000, remaining: -4_951, overBudget: true });
   });
   it("counts money lent out as moved out, not spent", () => {
     const lent = envelopeBalances(["meal"], [
       ...txns,
       row({ type: "expense", sourceAccountId: "jago", sourceEnvelopeId: "meal", destAccountId: "external", amount: 40_000, borrowId: "b1" }),
-    ], []).get("meal")!;
+    ], [], accounts).get("meal")!;
     expect(lent).toMatchObject({ spent: 75_000, movedOut: 40_000, remaining: 585_000 });
   });
 });
@@ -276,7 +280,7 @@ describe("subcategory analysis", () => {
 });
 
 describe("plan vs actual", () => {
-  const result = planVsActual(envelopes, plan, txns);
+  const result = planVsActual(envelopes, plan, txns, accounts);
 
   it("compares each plan item with its linked transactions", () => {
     expect(result.items).toEqual([
@@ -332,7 +336,7 @@ describe("pair balances", () => {
   });
 
   it("adds up to each Budget's remaining", () => {
-    const budgets = envelopeBalances(envelopes, txns, plan);
+    const budgets = envelopeBalances(envelopes, txns, plan, accounts);
     const remaining = sumBy(1);
     for (const id of envelopes) expect(remaining[id] ?? 0).toBe(budgets.get(id)!.remaining);
   });
@@ -403,5 +407,46 @@ describe("owed per row", () => {
       { id: "p1", amount: 30_000, date: "2026-12-05" },
     ])).toEqual(new Map([["b1", 50_000]]));
     expect(owedPerRow([{ id: "a", amount: 10, date: "2026-12-01" }, { id: "b", amount: -10, date: "2026-12-02" }]).size).toBe(0);
+  });
+});
+
+describe("savings", () => {
+  const savings = new Set(["investment"]);
+  const keep = row({ type: "saving", sourceAccountId: "jago", sourceEnvelopeId: "unallocated", destAccountId: "jago", destEnvelopeId: "investment", amount: 200_000 });
+  const moved = row({ type: "transfer", sourceAccountId: "jago", sourceEnvelopeId: "unallocated", destAccountId: "dana", destEnvelopeId: "investment", amount: 50_000 });
+  const back = row({ type: "transfer", sourceAccountId: "jago", sourceEnvelopeId: "investment", destAccountId: "jago", destEnvelopeId: "meal", amount: 30_000 });
+  const all = [...txns, keep, moved, back];
+
+  it("moves a kept saving between Budgets, inside the Fund", () => {
+    const envs = envelopeBalances(envelopes, all, [], accounts);
+    expect(envs.get("investment")).toMatchObject({ allocated: 250_000, spent: 0, movedOut: 30_000, remaining: 220_000 });
+    expect(envs.get("unallocated")!.movedOut).toBe(1_100_000 + 250_000);
+    expect(accountBalances(accounts, all).get("jago")).toBe(balances.get("jago")! - 50_000);
+    expect([...envs.values()].reduce((s, e) => s + e.remaining, 0)).toBe(totalFunds(accountBalances(accounts, all)));
+  });
+
+  it("carries a kept saving in the pair balances Close cycle uses", () => {
+    const pairs = pairBalances(accounts, all);
+    expect(pairs.get("jago|investment")).toBe(200_000 - 30_000);
+    expect(pairs.get("dana|investment")).toBe(50_000);
+  });
+
+  it("leaves savings in usable Funds out of Usable funds, not those elsewhere", () => {
+    // Dana doesn't count as usable, so its 50,000 was never in Usable funds.
+    expect(savingsHeld(accounts, pairBalances(accounts, all), savings)).toBe(170_000);
+    expect(savingsHeld(accounts, new Map([["jago|investment", -5]]), savings)).toBe(0);
+  });
+
+  it("counts saving records and moves into savings as saved, moves out as withdrawn", () => {
+    // The fixture's 500,000 saving to External counts too.
+    expect(savingsFlow(all, savings)).toEqual({ saved: 500_000 + 200_000 + 50_000, withdrawn: 30_000 });
+  });
+
+  it("paces a goal by months to its date", () => {
+    expect(goalPace(1_000_000, 400_000, null, "2026-12-27")).toEqual({ left: 600_000, progress: 0.4, months: null, perMonth: null, pastDue: false });
+    expect(goalPace(1_000_000, 400_000, "2027-06-27", "2026-12-27")).toMatchObject({ months: 6, perMonth: 100_000 });
+    expect(goalPace(1_000_000, 400_000, "2027-06-26", "2026-12-27")).toMatchObject({ months: 5, perMonth: 120_000 });
+    expect(goalPace(1_000_000, 400_000, "2026-12-01", "2026-12-27")).toMatchObject({ months: 0, perMonth: 600_000, pastDue: true });
+    expect(goalPace(1_000_000, 1_200_000, "2026-12-01", "2026-12-27")).toMatchObject({ left: 0, progress: 1, pastDue: false });
   });
 });

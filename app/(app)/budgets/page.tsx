@@ -5,8 +5,8 @@ import { AddressWindow, Band } from "@/components/shell/band";
 import { Empty, IconBadge, Money, Section } from "@/components/shell/bits";
 import { CycleStepper, pickCycle } from "@/components/shell/cycle-stepper";
 import { today } from "@/lib/calendar";
-import { envelopeBalances, pairBalances, type EnvelopeBalance } from "@/lib/finance";
-import { formatMoney, formatPercent } from "@/lib/format";
+import { envelopeBalances, goalPace, pairBalances, type EnvelopeBalance } from "@/lib/finance";
+import { formatLongDate, formatMoney, formatPercent } from "@/lib/format";
 import { envelopeHue } from "@/lib/hue";
 import { iconOf } from "@/lib/icons";
 import { getDal } from "@/lib/session";
@@ -27,7 +27,10 @@ export default async function BudgetsPage({ searchParams }: PageProps<"/budgets"
     envelopes.map((e) => e.id),
     txns,
     plan,
+    accounts,
   );
+  const spending = envelopes.filter((e) => !e.isSavings);
+  const savings = envelopes.filter((e) => e.isSavings);
   const unallocated = envelopes.find((e) => e.isSystem);
   const rest = envelopes.filter((e) => !e.isSystem);
   const total = (key: keyof Pick<EnvelopeBalance, "planned" | "allocated" | "spent">) =>
@@ -37,7 +40,7 @@ export default async function BudgetsPage({ searchParams }: PageProps<"/budgets"
   const table = (
     <>
       <ul className="overflow-hidden rounded-panel bg-panel lg:hidden">
-        {envelopes.map((e) => {
+        {spending.map((e) => {
           const b = balances.get(e.id)!;
           const fill = b.overBudget ? 1 : Math.min(b.used ?? 0, 1);
           if (!b.planned && !b.allocated && !b.spent && !b.movedOut) {
@@ -116,7 +119,7 @@ export default async function BudgetsPage({ searchParams }: PageProps<"/budgets"
             </tr>
           </thead>
           <tbody>
-            {envelopes.map((e) => {
+            {spending.map((e) => {
               const b = balances.get(e.id)!;
               const fill = b.overBudget ? 1 : Math.min(b.used ?? 0, 1);
               if (!b.planned && !b.allocated && !b.spent && !b.movedOut) {
@@ -260,6 +263,52 @@ export default async function BudgetsPage({ searchParams }: PageProps<"/budgets"
             </p>
           )}
         </Section>
+        {cycle && savings.length > 0 && (
+          <Section title="Savings">
+            <ul className="overflow-hidden rounded-panel bg-panel">
+              {savings.map((e) => {
+                const held = balances.get(e.id)!.remaining;
+                const pace = e.goal ? goalPace(e.goal, held, e.goalDate, date) : null;
+                const note = !pace
+                  ? "No goal set"
+                  : !pace.left
+                    ? "Goal reached"
+                    : pace.pastDue
+                      ? `Past ${formatLongDate(e.goalDate!)} · ${formatMoney(pace.left)} to go`
+                      : pace.perMonth
+                        ? `${formatMoney(pace.left)} to go by ${formatLongDate(e.goalDate!)} · about ${formatMoney(pace.perMonth)} a month`
+                        : `${formatMoney(pace.left)} to go`;
+                return (
+                  <li key={e.id} className="border-t border-divider first:border-t-0">
+                    <AllocateButton to={e.id} disabled={!open} className="block w-full rounded-panel px-4 py-3 text-left disabled:cursor-default">
+                      <span className="flex items-center justify-between gap-4 text-[0.9375rem]">
+                        <span className="flex min-w-0 items-center gap-2">
+                          <IconBadge icon={iconOf(e, "wallet")} hue={envelopeHue(e)} className="size-6" />
+                          <span className="truncate">{e.name}</span>
+                        </span>
+                        <span>
+                          <Money value={held} />
+                          {e.goal && <span className="text-sm text-muted-foreground"> of {formatMoney(e.goal)}</span>}
+                        </span>
+                      </span>
+                      {pace && (
+                        <span
+                          role="img"
+                          aria-label={`${formatPercent(pace.progress)} of the goal`}
+                          className="mt-2 block h-2 overflow-hidden rounded-full bg-track"
+                        >
+                          <span className="block h-full rounded-full" style={{ width: `${pace.progress * 100}%`, background: envelopeHue(e) }} />
+                        </span>
+                      )}
+                      <span className={cn("mt-1.5 block text-xs", pace?.pastDue ? "text-destructive" : "text-muted-foreground")}>{note}</span>
+                    </AllocateButton>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="mt-2 px-1 text-sm text-muted-foreground">Kept in your Funds, but left out of Usable funds on the Overview.</p>
+          </Section>
+        )}
       </main>
     </AllocateProvider>
   );

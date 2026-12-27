@@ -17,7 +17,7 @@ export async function recordData(dal: Dal) {
     accounts: accounts
       .filter((a) => !a.archived)
       .map(({ id, name, kind }) => ({ id, name, kind, sourceUses: usage.source[id] ?? 0, destUses: usage.dest[id] ?? 0 })),
-    envelopes: envelopes.map((e) => ({ id: e.id, name: e.name, isSystem: e.isSystem, hue: envelopeHue(e) })),
+    envelopes: envelopes.map((e) => ({ id: e.id, name: e.name, isSystem: e.isSystem, isSavings: e.isSavings, hue: envelopeHue(e) })),
     categories: categories
       .filter((c) => !c.archived)
       .map((c) => ({
