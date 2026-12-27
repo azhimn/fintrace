@@ -92,7 +92,32 @@ export function QuickEntry() {
     }
   }
 
+  // A Saving's second cell picks where it goes: out to External, or into a savings Budget in the same Fund.
+  const savings = data.envelopes.filter((e) => e.isSavings);
+  const savingInto = (
+    <select
+      id={fid("dest")}
+      aria-label="Saving goes into"
+      value={state.destAccountId === funds.external ? "" : state.destEnvelopeId}
+      onChange={(e) => {
+        const into = e.target.value;
+        setState((s) => ({ ...s, destAccountId: into ? s.sourceAccountId : funds.external, destEnvelopeId: into }));
+        setErrors((er) => ({ ...er, destEnvelopeId: "", destAccountId: "" }));
+      }}
+      aria-invalid={!!(errors.destEnvelopeId || errors.destAccountId) || undefined}
+      className={cell}
+    >
+      <option value="">External</option>
+      {savings.map((e) => (
+        <option key={e.id} value={e.id}>
+          Into {e.name}
+        </option>
+      ))}
+    </select>
+  );
+
   const fundSelect = (side: "source" | "dest") => {
+    if (side === "dest" && state.type === "saving" && savings.length) return savingInto;
     const key = side === "source" ? "sourceAccountId" : "destAccountId";
     const external = side === "source" ? state.type === "income" : state.type === "expense" || state.type === "saving";
     return (
@@ -101,7 +126,13 @@ export function QuickEntry() {
         aria-label={side === "source" ? "From Fund" : "To Fund"}
         value={state[key]}
         disabled={external}
-        onChange={(e) => set(key, e.target.value)}
+        onChange={(e) => {
+          const id = e.target.value;
+          // A Saving kept in your Funds stays in the Fund it came from.
+          const keep = side === "source" && state.type === "saving" && state.destAccountId !== funds.external;
+          setState((s) => ({ ...s, [key]: id, ...(keep && { destAccountId: id }) }));
+          setErrors((er) => ({ ...er, [key]: "" }));
+        }}
         aria-invalid={!!errors[key] || undefined}
         className={cn(cell, "disabled:bg-field/60 disabled:text-muted-foreground")}
       >

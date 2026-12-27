@@ -86,7 +86,7 @@ A Budget that goes below zero shows in red.
 
 Turn on **Savings Budget** for a Budget in **Settings › Budgets** to keep savings in it, like Tuition in a Jago pocket. You can also give it a goal amount and a date to reach it by. Savings Budgets show in their own list on **Budgets**, with progress toward the goal and about how much to put in each month. Usable funds leaves their money out.
 
-To save, record a **Saving** and pick the savings Budget under **More › Goes into**. The money stays in the Fund it came from and moves out of its Budget, Unallocated by default. Pick **Leaves your Funds** when it really goes elsewhere, like a broker you don't track as a Fund. Allocating into a savings Budget works too, and Analytics counts both as saved.
+To save, record a **Saving** and pick the savings Budget under **More › Goes into**. The money stays in the Fund it came from and moves out of its Budget, Unallocated by default. In the quick entry row on Transactions, the second Fund cell offers the same choice. Pick **Leaves your Funds** when it really goes elsewhere, like a broker you don't track as a Fund. Allocating into a savings Budget works too, and Analytics counts both as saved.
 
 ## Plan the cycle
 
