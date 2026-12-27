@@ -159,6 +159,9 @@ export const reorder = async (list: "accounts" | "envelopes" | "categories", ids
 export const setPayDay = async (day: number) => settle((await getDal()).setPayDay(day));
 export const setPageSize = async (size: number) => settle((await getDal()).setPageSize(size));
 export const setShortcuts = async (input: unknown) => settle((await getDal()).setShortcuts(input));
+export const setReminders = async (input: unknown) => settle((await getDal()).setReminders(input));
+export const savePushSubscription = async (input: unknown) => settle((await getDal()).savePushSubscription(input));
+export const deletePushSubscription = async (endpoint: string) => settle((await getDal()).deletePushSubscription(endpoint));
 
 const NOT_ADMIN = "Only an admin can manage users.";
 export async function addUser(input: unknown) {

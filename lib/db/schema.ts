@@ -91,11 +91,33 @@ export const settings = pgTable(
     defaultPayDay: smallint("default_pay_day").notNull().default(25),
     shortcuts: jsonb("shortcuts").$type<Record<string, string>>().notNull().default({}),
     pageSize: smallint("page_size").notNull().default(50),
+    // Reminders: after how many days with no records, or since a Fund was counted, and when to push.
+    remindNoRecordDays: smallint("remind_no_record_days").notNull().default(2),
+    remindCountDays: smallint("remind_count_days").notNull().default(7),
+    remindHour: smallint("remind_hour").notNull().default(20),
+    timeZone: text("time_zone").notNull().default("Asia/Jakarta"),
+    // The user's local date of the last push, so an hourly run sends at most one a day.
+    remindedOn: date("reminded_on"),
   },
   (t) => [
     check("settings_pay_day_range", sql`${t.defaultPayDay} between 1 and 31`),
     check("settings_page_size_range", sql`${t.pageSize} between 1 and 500`),
+    check("settings_remind_hour_range", sql`${t.remindHour} between 0 and 23`),
   ],
+);
+
+/** One per device that turned on phone reminders. */
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: userId(),
+    endpoint: text("endpoint").notNull().unique(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("push_subscriptions_user_idx").on(t.userId)],
 );
 
 export const accounts = pgTable(

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { PayDayWindow, ShortcutEditor } from "@/components/settings/preferences";
+import { ReminderSettings } from "@/components/settings/reminders";
 import { ThemeChoice } from "@/components/theme";
 import { AddressWindow, Band } from "@/components/shell/band";
 import { Section } from "@/components/shell/bits";
@@ -24,6 +25,18 @@ export default async function SettingsPage() {
         <div className="grid grid-cols-1 gap-x-8 lg:grid-cols-2">
           <Section title="Theme">
             <ThemeChoice />
+          </Section>
+          <Section title="Reminders">
+            <ReminderSettings
+              saved={{
+                remindNoRecordDays: settings?.remindNoRecordDays ?? 2,
+                remindCountDays: settings?.remindCountDays ?? 7,
+                remindHour: settings?.remindHour ?? 20,
+                timeZone: settings?.timeZone ?? "Asia/Jakarta",
+              }}
+              // Read at request time, so the key can change in the deploy's env without a rebuild.
+              publicKey={process.env.VAPID_PUBLIC_KEY ?? null}
+            />
           </Section>
           <Section title="Keyboard shortcuts">
             <ShortcutEditor saved={{ ...DEFAULT_SHORTCUTS, ...settings?.shortcuts }} />

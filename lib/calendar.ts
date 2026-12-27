@@ -7,6 +7,23 @@ const jakarta = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" });
 /** Today's date in Jakarta. en-CA formats as YYYY-MM-DD. */
 export const today = (now = new Date()) => jakarta.format(now);
 
+/** The date (YYYY-MM-DD) and hour (0–23) at `now` in an IANA time zone, for per-user reminders. */
+export function localNow(timeZone: string, now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" }).formatToParts(now);
+  const get = (type: string) => parts.find((p) => p.type === type)!.value;
+  return { date: `${get("year")}-${get("month")}-${get("day")}`, hour: Number(get("hour")) };
+}
+
+/** Whether the runtime knows this IANA time zone. */
+export function isTimeZone(zone: string) {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const addDays = (iso: string, days: number) => new Date(Date.parse(iso) + days * DAY).toISOString().slice(0, 10);
 
 export const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / DAY);
