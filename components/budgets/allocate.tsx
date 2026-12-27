@@ -10,7 +10,7 @@ import { formatAmountInput, formatMoney, parseAmount } from "@/lib/format";
 
 type Option = { id: string; name: string };
 type Props = {
-  /** `suggest`: the amount to fill when this Budget is the target (its plan, while nothing is allocated). */
+  /** `suggest`: the amount to fill when this Budget is the target: what its plan still needs after what's allocated. */
   budgets: (Option & { isSystem: boolean; suggest?: number })[];
   funds: Option[];
   /** Balance per `fund|budget`, to show what each Fund holds and to pick the default Fund. */

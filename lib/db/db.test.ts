@@ -650,6 +650,41 @@ describe("M5 supporting screens", () => {
     expect(opening.find((t) => t.destEnvelopeId === tuition)).toMatchObject({ destAccountId: jago, amount: 300_000 });
   });
 
+  it("combines a split Budget from the Fund the user picks, keeping every total", async () => {
+    const me = scopedTo(db, (await seedUser(db, "combiner", "hash")).userId);
+    const date = (await import("../calendar")).today();
+    expect(await me.startCycle(date, date, Number(date.slice(8)))).toBeNull();
+    const accts = await me.accounts();
+    const [jago, cash, mandiri, external] = ["Jago", "Cash", "Mandiri"].map((n) => accts.find((a) => a.name === n)!.id).concat(accts.find((a) => a.kind === "external")!.id);
+    const envs = await me.envelopes();
+    const [meal, unallocated] = [envs.find((e) => e.name === "Meal")!.id, envs.find((e) => e.isSystem)!.id];
+    const rec = (over: object) => me.addTransaction({ id: crypto.randomUUID(), item: "x", date, amount: 1, ...over });
+    for (const [fund, amount] of [[jago, 500_000], [cash, 100_000], [mandiri, 100_000]] as const)
+      expect(await rec({ type: "income", sourceAccountId: external, destAccountId: fund, amount })).toEqual({ ok: true });
+    // Meal held in Jago (120.000) and Cash (10.000), then spent 40.000 from Mandiri.
+    for (const [fund, amount] of [[jago, 120_000], [cash, 10_000]] as const)
+      expect(await rec({ type: "transfer", sourceAccountId: fund, destAccountId: fund, sourceEnvelopeId: unallocated, destEnvelopeId: meal, amount })).toEqual({ ok: true });
+    expect(await rec({ type: "expense", sourceAccountId: mandiri, destAccountId: external, sourceEnvelopeId: meal, amount: 40_000 })).toEqual({ ok: true });
+
+    const [cycle] = await me.cycles();
+    const pairs = async () => pairBalances(accts, await me.transactions(cycle.id));
+    const before = await pairs();
+    expect(await me.combineBudget(meal, mandiri)).toMatch(/holds nothing/);
+    expect(await me.combineBudget(unallocated, jago)).toMatch(/doesn't exist/);
+    // Picking Cash, which holds only 10.000: it pays that much, and 30.000 stays overspent in Mandiri.
+    expect(await me.combineBudget(meal, cash)).toBeNull();
+    let now = await pairs();
+    expect([now.get(`${cash}|${meal}`), now.get(`${mandiri}|${meal}`), now.get(`${jago}|${meal}`)]).toEqual([0, -30_000, 120_000]);
+    expect(await me.combineBudget(meal, jago)).toBeNull();
+    now = await pairs();
+    expect([now.get(`${jago}|${meal}`), now.get(`${mandiri}|${meal}`)]).toEqual([90_000, 0]);
+    expect(await me.combineBudget(meal, jago)).toMatch(/isn't split/);
+    // Fund and Budget totals are what they were.
+    const sum = (m: Map<string, number>, side: 0 | 1, id: string) => [...m].filter(([k]) => k.split("|")[side] === id).reduce((t, [, v]) => t + v, 0);
+    for (const f of [jago, cash, mandiri]) expect(sum(now, 0, f)).toBe(sum(before, 0, f));
+    expect(sum(now, 1, meal)).toBe(sum(before, 1, meal));
+  });
+
   it("pushes due reminders once a local day at the user's hour, and drops devices that are gone", async () => {
     const userId = (await seedUser(db, "pusher", "hash")).userId;
     const me = scopedTo(db, userId);

@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, max, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { addDays, cycleName, daysBetween, isTimeZone, nextPayDate } from "./calendar";
+import { addDays, cycleName, daysBetween, isTimeZone, nextPayDate, today } from "./calendar";
 import type { Db } from "./db";
 import {
   accounts,
@@ -1090,6 +1090,48 @@ export function scopedTo(db: Db, userId: string) {
         .insert(settings)
         .values({ userId, defaultPayDay: parsed.data })
         .onConflictDoUpdate({ target: settings.userId, set: { defaultPayDay: parsed.data } });
+      return null;
+    },
+
+    /**
+     * Clears a split Budget today: every Fund where it's below zero is refilled from its own
+     * Unallocated, and `payerId` gives the same back from the Budget to its Unallocated. Amounts come
+     * from the cycle's records, never the browser. Totals per Fund and per Budget stay the same.
+     */
+    combineBudget: async (envelopeId: unknown, payerId: unknown) => {
+      if (!isId(envelopeId) || !isId(payerId)) return "That Budget or Fund doesn't exist";
+      const date = today();
+      const cycle = await cycleOn(date);
+      if (!cycle || cycle.status === "closed") return "No open pay cycle covers today";
+      const [envs, accts, txns] = await Promise.all([
+        db.select().from(envelopes).where(eq(envelopes.userId, userId)),
+        db.select().from(accounts).where(eq(accounts.userId, userId)),
+        db.select().from(transactions).where(eq(transactions.cycleId, cycle.id)),
+      ]);
+      const budget = envs.find((e) => e.id === envelopeId && !e.isSystem);
+      const unallocated = envs.find((e) => e.isSystem);
+      if (!budget || !unallocated || !accts.some((a) => a.id === payerId && a.kind !== "external")) return "That Budget or Fund doesn't exist";
+      const pairs = pairBalances(accts, txns);
+      let left = pairs.get(`${payerId}|${budget.id}`) ?? 0;
+      if (left <= 0) return `That Fund holds nothing in ${budget.name}`;
+      const short = [...pairs]
+        .filter(([key, amount]) => amount < 0 && key.endsWith(`|${budget.id}`))
+        .map(([key, amount]) => ({ account: key.split("|")[0], amount: -amount }))
+        .sort((a, b) => b.amount - a.amount);
+      if (!short.length) return `${budget.name} isn't split`;
+      const move = (account: string, from: string, to: string, amount: number, item: string) => ({
+        cycleId: cycle.id, date, item, type: "transfer" as const, amount,
+        sourceAccountId: account, destAccountId: account, sourceEnvelopeId: from, destEnvelopeId: to,
+      });
+      const records: (typeof transactions.$inferInsert)[] = [];
+      for (const s of short) {
+        const take = Math.min(left, s.amount);
+        if (!take) break;
+        records.push(move(s.account, unallocated.id, budget.id, take, `Allocate to ${budget.name}`));
+        records.push(move(payerId, budget.id, unallocated.id, take, `Allocate to ${unallocated.name}`));
+        left -= take;
+      }
+      await db.insert(transactions).values(records);
       return null;
     },
 
