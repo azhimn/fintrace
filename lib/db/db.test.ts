@@ -402,7 +402,7 @@ describe("M4 cycles, plan and search", () => {
     expect(await scopedTo(db, bob).moveCycleStart(second.id, "2033-02-20")).toMatch(/doesn't exist/);
   });
 
-  it("closes a cycle: locks it, carries each Fund and Budget pair over, copies the plan", async () => {
+  it("closes a cycle: locks it, carries each Fund and Budget pair over with split Budgets combined, copies the plan", async () => {
     const first = await cycleOf("2033-01-26");
     const second = await cycleOf("2033-02-23");
     expect(await dal.closeCycle(second.id, "2033-03-25", 25)).toMatchObject({ error: expect.stringMatching(/first/) });
@@ -411,10 +411,12 @@ describe("M4 cycles, plan and search", () => {
 
     const opening = (await dal.transactions(second.id)).filter((t) => t.isOpening);
     const pairs = Object.fromEntries(opening.map((t) => [`${t.destAccountId}|${t.destEnvelopeId}`, t.amount]));
+    // Meal was spent from Cash while its money sat in Jago: Jago pays Cash's −25.000 back, through
+    // each Fund's Unallocated. Meal still totals 525.000, Jago 4.950.000 and Cash −25.000.
     expect(pairs).toEqual({
-      [`${ids.jago}|${ids.unallocated}`]: 4_400_000,
-      [`${ids.jago}|${ids.meal}`]: 550_000,
-      [`${ids.cash}|${ids.meal}`]: -25_000,
+      [`${ids.jago}|${ids.unallocated}`]: 4_425_000,
+      [`${ids.jago}|${ids.meal}`]: 525_000,
+      [`${ids.cash}|${ids.unallocated}`]: -25_000,
     });
     expect(opening.every((t) => t.type === "income" && t.sourceAccountId === ids.external && t.date === "2033-02-23")).toBe(true);
 

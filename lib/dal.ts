@@ -17,7 +17,7 @@ import {
   transactions,
   wishlist,
 } from "./db/schema";
-import { lineTotal, pairBalances } from "./finance";
+import { combineSplits, lineTotal, pairBalances } from "./finance";
 import { HUES, nextHue } from "./hue";
 import { ICON_KEYS } from "./icons";
 import { bindingProblem, DEFAULT_SHORTCUTS, shortcutConflicts, type ShortcutAction } from "./shortcuts";
@@ -741,17 +741,20 @@ export function scopedTo(db: Db, userId: string) {
             .returning();
         }
 
-        const [accts, txns, carry] = await Promise.all([
+        const [accts, txns, carry, [unallocated]] = await Promise.all([
           tx.select().from(accounts).where(eq(accounts.userId, userId)),
           tx.select().from(transactions).where(eq(transactions.cycleId, cycle.id)),
           tx
             .select({ id: subcategories.id })
             .from(subcategories)
             .where(and(inArray(subcategories.categoryId, ownedCategories), eq(subcategories.name, "Carry-over from last cycle"))),
+          tx.select({ id: envelopes.id }).from(envelopes).where(and(eq(envelopes.userId, userId), eq(envelopes.isSystem, true))),
         ]);
         const external = accts.find((a) => a.kind === "external");
         if (!external) return { error: "The External Fund is missing" };
-        const opening = [...pairBalances(accts, txns)]
+        // Split Budgets are combined into the Funds holding them, so the carry-over has no negative pairs.
+        const pairs = pairBalances(accts, txns);
+        const opening = [...(unallocated ? combineSplits(pairs, unallocated.id).pairs : pairs)]
           .filter(([, amount]) => amount !== 0)
           .map(([key, amount]) => {
             const [account, envelope] = key.split("|");
