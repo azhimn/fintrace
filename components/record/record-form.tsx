@@ -849,14 +849,13 @@ function EnvelopeSelect({
   return (
     <Field label={label} htmlFor={id} error={error} wide={wide}>
       <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={fieldClass}>
-        <option value="">Default (Unallocated)</option>
-        {envelopes
-          .filter((e) => !e.isSystem)
-          .map((e) => (
-            <option key={e.id} value={e.id}>
-              {e.name}
-            </option>
-          ))}
+        {/* Empty means the category's default Budget (Settings), so Unallocated is its own option. */}
+        <option value="">Category default</option>
+        {[...envelopes.filter((e) => e.isSystem), ...envelopes.filter((e) => !e.isSystem)].map((e) => (
+          <option key={e.id} value={e.id}>
+            {e.name}
+          </option>
+        ))}
       </select>
     </Field>
   );
