@@ -1,6 +1,6 @@
 "use client";
 
-import { CaretDownIcon, CheckCircleIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, CheckCircleIcon, MinusIcon, PlusIcon } from "@phosphor-icons/react";
 import { useId, useState } from "react";
 import { addCount, deleteCount, deleteRecord, saveRecord } from "@/app/(app)/actions";
 import { toasts } from "@/components/record/toast";
@@ -13,6 +13,8 @@ import { cn } from "@/lib/utils";
 
 /** SPEC section 2: the notes counted one by one, then coins as a single amount. */
 const NOTES = [100_000, 50_000, 20_000, 10_000, 5_000, 2_000, 1_000];
+/** The smallest coin in use, so the coin buttons step by it. */
+const COIN = 100;
 
 type Props = {
   cycleId: string;
@@ -211,44 +213,80 @@ function CashCalculator({ onTotal }: { onTotal: (total: number) => void }) {
   const uid = useId();
   const total = (c: Record<number, string>, coinText: string) =>
     NOTES.reduce((s, note) => s + note * (Number(c[note]) || 0), 0) + (parseAmount(coinText) ?? 0);
+  function setNote(note: number, value: string) {
+    const next = { ...counts, [note]: value.replace(/\D/g, "").slice(0, 4) };
+    setCounts(next);
+    onTotal(total(next, coins));
+  }
+  function setCoinText(value: string) {
+    const next = formatAmountInput(value);
+    setCoins(next);
+    onTotal(total(counts, next));
+  }
+  const step = "flex size-11 shrink-0 items-center justify-center rounded-field bg-field text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40";
 
   return (
     <div className="pt-1">
-      <div className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-x-3 gap-y-3">
         {NOTES.map((note) => (
-          <label key={note} className="flex flex-col gap-2 text-[0.8125rem] font-medium text-muted-foreground">
+          <div key={note} className="flex flex-col gap-2 text-[0.8125rem] font-medium text-muted-foreground">
             <span className="figure">{formatMoney(note)}</span>
-            <input
-              value={counts[note] ?? ""}
-              onChange={(e) => {
-                const next = { ...counts, [note]: e.target.value.replace(/\D/g, "").slice(0, 4) };
-                setCounts(next);
-                onTotal(total(next, coins));
-              }}
-              inputMode="numeric"
-              autoComplete="off"
-              placeholder="0"
-              aria-label={`Number of ${formatMoney(note)} notes`}
-              className={cn(fieldClass, "figure")}
-            />
-          </label>
+            <div className="flex gap-1">
+              <button
+                type="button"
+                aria-label={`One fewer ${formatMoney(note)} note`}
+                disabled={!Number(counts[note])}
+                onClick={() => setNote(note, String(Number(counts[note]) - 1 || ""))}
+                className={step}
+              >
+                <MinusIcon weight="bold" aria-hidden className="size-4" />
+              </button>
+              <input
+                value={counts[note] ?? ""}
+                onChange={(e) => setNote(note, e.target.value)}
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="0"
+                aria-label={`Number of ${formatMoney(note)} notes`}
+                className={cn(fieldClass, "figure min-w-0 px-1 text-center")}
+              />
+              <button
+                type="button"
+                aria-label={`One more ${formatMoney(note)} note`}
+                onClick={() => setNote(note, String((Number(counts[note]) || 0) + 1))}
+                className={step}
+              >
+                <PlusIcon weight="bold" aria-hidden className="size-4" />
+              </button>
+            </div>
+          </div>
         ))}
-        <label htmlFor={`${uid}-coins`} className="flex flex-col gap-2 text-[0.8125rem] font-medium text-muted-foreground">
-          Coins, total
+        <div className="flex flex-col gap-2 text-[0.8125rem] font-medium text-muted-foreground">
+          <label htmlFor={`${uid}-coins`}>Coins, total</label>
+          <div className="flex gap-1">
+          <button
+            type="button"
+            aria-label="Rp 100 less in coins"
+            disabled={!parseAmount(coins)}
+            onClick={() => setCoinText(String(Math.max(0, (parseAmount(coins) ?? 0) - COIN)).replace(/^0$/, ""))}
+            className={step}
+          >
+            <MinusIcon weight="bold" aria-hidden className="size-4" />
+          </button>
           <input
             id={`${uid}-coins`}
             value={coins}
-            onChange={(e) => {
-              const next = formatAmountInput(e.target.value);
-              setCoins(next);
-              onTotal(total(counts, next));
-            }}
+            onChange={(e) => setCoinText(e.target.value)}
             inputMode="numeric"
             autoComplete="off"
             placeholder="0"
-            className={cn(fieldClass, "figure")}
+            className={cn(fieldClass, "figure min-w-0 px-1 text-center")}
           />
-        </label>
+          <button type="button" aria-label="Rp 100 more in coins" onClick={() => setCoinText(String((parseAmount(coins) ?? 0) + COIN))} className={step}>
+            <PlusIcon weight="bold" aria-hidden className="size-4" />
+          </button>
+          </div>
+        </div>
       </div>
       <p className="mt-3 flex items-center justify-between text-[0.9375rem]">
         <span className="text-muted-foreground">Total, filled in above</span>
