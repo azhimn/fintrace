@@ -520,11 +520,49 @@ describe("M5 supporting screens", () => {
     for (const id of [meal, unallocated]) expect(after.budgets.get(id)!.remaining).toBe(before.budgets.get(id)!.remaining);
     expect(await spent()).toBe(spentBefore);
 
+    // Loan money isn't offered as a Record suggestion, so it can't be repeated as a normal expense.
+    expect((await dal.suggestItems("Ticket", "2034-01-30", cycle.id)).history).toEqual([]);
     const loan = (await dal.transactions(cycle.id)).find((t) => t.borrowId && t.item === "Lunch")!;
     expect(await dal.deleteTransaction(loan.id)).toBe(false);
     expect(await dal.deleteBorrow(loan.borrowId!)).toBe(true);
     expect((await dal.transactions(cycle.id)).some((t) => t.id === loan.id)).toBe(false);
     expect(await dal.addBorrow({ ...lend, item: "Late", amount: 1, date: "2040-01-01" })).toMatch(/No cycle/);
+  });
+
+  it("edits a borrow by rebuilding its money, keeping person and direction", async () => {
+    const [cycle] = await dal.cycles();
+    const accts = await dal.accounts();
+    const envs = await dal.envelopes();
+    const meal = envs.find((e) => e.name === "Meal")!.id;
+    const fuel = envs.find((e) => e.name === "Fuel")!.id;
+    const mandiri = accts.find((a) => a.name === "Mandiri")!.id;
+    const state = async () => {
+      const txns = await dal.transactions(cycle.id);
+      const funds = accountBalances(accts, txns);
+      const budgets = envelopeBalances([meal, fuel], txns, []);
+      return { cash: funds.get(cash), mandiri: funds.get(mandiri), meal: budgets.get(meal)!.remaining, fuel: budgets.get(fuel)!.remaining };
+    };
+    const before = await state();
+    const lend = { person: "Vera", direction: "out", item: "Concert", amount: 100_000, date: "2034-01-27", sourceAccountId: cash, envelopeId: meal };
+    expect(await dal.addBorrow(lend)).toBeNull();
+    const vera = (await dal.borrows()).find((b) => b.item === "Concert")!;
+
+    expect(await dal.updateBorrow(vera.id, { ...lend, item: "Concert tickets", amount: 70_000, date: "2034-01-28", sourceAccountId: mandiri, envelopeId: fuel })).toBeNull();
+    const after = await state();
+    expect(after).toEqual({ cash: before.cash, mandiri: before.mandiri! - 70_000, meal: before.meal, fuel: before.fuel - 70_000 });
+    const linked = (await dal.transactions(cycle.id)).filter((t) => t.borrowId === vera.id);
+    expect(linked.map((t) => [t.item, t.amount, t.date])).toEqual([["Concert tickets", 70_000, "2034-01-28"]]);
+    expect((await dal.borrows()).find((b) => b.id === vera.id)).toMatchObject({ amount: 70_000, envelopeId: fuel, sourceAccountId: mandiri });
+
+    expect(await dal.updateBorrow(vera.id, { ...lend, person: "Wendy" })).toMatch(/delete it/);
+    expect(await dal.updateBorrow(vera.id, { ...lend, direction: "in" })).toMatch(/delete it/);
+    expect(await dal.updateBorrow(vera.id, { ...lend, date: "2040-01-01" })).toMatch(/No cycle/);
+    expect(await scopedTo(db, bob).updateBorrow(vera.id, lend)).toMatch(/doesn't exist/);
+    // Turning it tally-only removes its money.
+    expect(await dal.updateBorrow(vera.id, { ...lend, sourceAccountId: null, envelopeId: null })).toBeNull();
+    expect((await dal.transactions(cycle.id)).some((t) => t.borrowId === vera.id)).toBe(false);
+    expect(await state()).toEqual(before);
+    await dal.deleteBorrow(vera.id);
   });
 
   it("pays back borrowed money out of the item's own Budget, and keeps closed-cycle borrows", async () => {
@@ -550,6 +588,7 @@ describe("M5 supporting screens", () => {
     const uma = (await dal.borrows()).find((b) => b.item === "Groceries")!;
     await db.update(cycles).set({ status: "closed" }).where(eq(cycles.id, cycle.id));
     expect(await dal.deleteBorrow(uma.id)).toBe(false);
+    expect(await dal.updateBorrow(uma.id, { person: "Uma", direction: "in", item: "Groceries", amount: 1, date: "2034-01-27" })).toMatch(/closed cycle/);
     expect((await dal.borrows()).some((b) => b.id === uma.id)).toBe(true);
     await db.update(cycles).set({ status: "open" }).where(eq(cycles.id, cycle.id));
     // A tally-only borrow has no money records, so it still deletes.

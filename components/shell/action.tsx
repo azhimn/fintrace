@@ -9,7 +9,7 @@ import { toasts } from "@/components/record/toast";
 import { cn } from "@/lib/utils";
 
 export const fieldClass =
-  "h-11 w-full min-w-0 rounded-field bg-field px-3 text-base transition-shadow outline-none focus-visible:shadow-[0_0_0_2px_var(--secondary)] aria-invalid:shadow-[0_0_0_2px_var(--destructive)]";
+  "h-11 w-full min-w-0 rounded-field bg-field px-3 text-base transition-shadow outline-none focus-visible:shadow-[0_0_0_2px_var(--secondary)] aria-invalid:shadow-[0_0_0_2px_var(--destructive)] disabled:cursor-not-allowed disabled:opacity-50";
 export const labelClass = "flex flex-col gap-2 text-[0.8125rem] font-medium text-muted-foreground";
 
 /**

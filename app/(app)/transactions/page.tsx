@@ -10,7 +10,7 @@ import { QuickEntry } from "@/components/transactions/quick-entry";
 import { TransactionList } from "@/components/transactions/transaction-list";
 import { today } from "@/lib/calendar";
 import { SELF, transactionFilters } from "@/lib/dal";
-import { borrowBalances, lineTotal, paybackOf } from "@/lib/finance";
+import { lineTotal, owedPerRow, paybackOf } from "@/lib/finance";
 import { formatDate } from "@/lib/format";
 import { envelopeHue, hueVar } from "@/lib/hue";
 import { iconOf } from "@/lib/icons";
@@ -58,15 +58,15 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
   const categoryLooks = new Map(categories.map((c) => [c.id, { icon: iconOf(c, "tag"), hue: hueVar(c.hue) }]));
   const subs = new Map(subcategories.map((s) => [s.id, { name: s.name, look: categoryLooks.get(s.categoryId) ?? null }]));
   const closed = new Set(cycles.filter((c) => c.status === "closed").map((c) => c.id));
-  // Paid back on a borrow's money, like the item menu on Borrows: only while that side is still owed.
-  const owed = new Map(borrowBalances(borrowRows, SELF).map((p) => [p.person, p.net]));
-  const borrowById = new Map(borrowRows.map((b) => [b.id, b]));
+  // Paid back on a borrow's money, like the item menu on Borrows: only for what is still owed on it.
+  const personOf = (b: (typeof borrowRows)[number]) => (b.lender === SELF ? b.lendee : b.lender);
+  const open = borrowRows.filter((b) => !b.settled);
+  const owed = new Map([...new Set(open.map(personOf))].flatMap((p) => [...owedPerRow(open.filter((b) => personOf(b) === p))]));
+  const borrowById = new Map(open.map((b) => [b.id, b]));
   const paybackFor = (borrowId: string | null) => {
     const b = borrowId ? borrowById.get(borrowId) : undefined;
-    const person = b && (b.lender === SELF ? b.lendee : b.lender);
-    const net = person ? (owed.get(person) ?? 0) : 0;
-    if (!b || !person || b.settled || Math.sign(b.amount) !== Math.sign(net)) return undefined;
-    return paybackOf({ item: b.item, amount: b.amount, fundId: b.sourceAccountId, envelopeId: b.envelopeId }, person, Math.abs(net));
+    if (!b || !owed.has(b.id)) return undefined;
+    return paybackOf({ item: b.item, amount: b.amount, fundId: b.sourceAccountId, envelopeId: b.envelopeId }, personOf(b), owed.get(b.id)!);
   };
 
   const { spent, income, count } = summary;

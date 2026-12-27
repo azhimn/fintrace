@@ -5,6 +5,7 @@ import {
   type Txn,
   accountBalances,
   borrowBalances,
+  owedPerRow,
   paybackOf,
   repaySplit,
   cycleDays,
@@ -382,5 +383,25 @@ describe("payback of one borrow item", () => {
       sourceAccountId: null,
       envelopeId: null,
     });
+  });
+});
+
+describe("owed per row", () => {
+  it("pays off the oldest rows first and leaves the rest owed", () => {
+    const rows = [
+      { id: "rent", amount: 250_000, date: "2026-12-10" },
+      { id: "ticket", amount: 300_000, date: "2026-12-03" },
+      { id: "meal", amount: 130_000, date: "2026-12-18" },
+      { id: "back", amount: -345_254, date: "2026-12-20" },
+    ];
+    expect(owedPerRow(rows)).toEqual(new Map([["rent", 204_746], ["meal", 130_000]]));
+  });
+
+  it("works the same way for money you borrowed, and is empty when even", () => {
+    expect(owedPerRow([
+      { id: "b1", amount: -80_000, date: "2026-12-01" },
+      { id: "p1", amount: 30_000, date: "2026-12-05" },
+    ])).toEqual(new Map([["b1", 50_000]]));
+    expect(owedPerRow([{ id: "a", amount: 10, date: "2026-12-01" }, { id: "b", amount: -10, date: "2026-12-02" }]).size).toBe(0);
   });
 });

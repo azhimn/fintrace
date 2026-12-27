@@ -140,6 +140,7 @@ export const addCount = async (cycleId: string, input: unknown) => settle((await
 export const deleteCount = async (id: string) => settle((await getDal()).deleteCount(id));
 
 export const addBorrow = async (input: unknown) => settle((await getDal()).addBorrow(input));
+export const updateBorrow = async (id: string, input: unknown) => settle((await getDal()).updateBorrow(id, input));
 export const settleBorrows = async (person: string) => settle((await getDal()).settleBorrows(person));
 export const deleteBorrow = async (id: string) => settle((await getDal()).deleteBorrow(id));
 

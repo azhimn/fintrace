@@ -125,7 +125,7 @@ Record money you lend or borrow on **Borrows**. Pick **Money out** for lending, 
 
 Pick a **Fund** and the money leaves or reaches it right away, from or into the Budget you choose (Unallocated if you don't). It doesn't count as spending or income. Leave the Fund on **None** to keep only the tally.
 
-When someone pays you back, fintrace returns the money to the Budgets it was lent from, oldest loan first. You can change the amounts before saving. These records show on Transactions as **Borrows**. To change one, delete the borrow and add it again.
+When someone pays you back, fintrace returns the money to the Budgets it was lent from, oldest loan first. You can change the amounts before saving. For a single item, open its ⋯ menu and pick **Paid back**: it fills in what is still owed on it and today, and you can lower the amount or change the date. To fix a borrow, pick **Edit** in the same menu. The person and direction stay as they are. These records show on Transactions as **Borrows**.
 
 ### Wishlist
 
