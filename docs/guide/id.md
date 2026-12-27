@@ -127,7 +127,7 @@ Catat uang yang kamu pinjamkan atau pinjam di **Borrows**. Pilih **Money out** u
 
 Pilih **Fund** dan uangnya langsung keluar dari atau masuk ke Fund itu, dari atau ke Budget yang kamu pilih (Unallocated kalau tidak dipilih). Uang ini tidak dihitung sebagai pengeluaran atau pemasukan. Biarkan Fund di **None** kalau hanya ingin mencatat utangnya.
 
-Saat seseorang membayar kembali, fintrace mengembalikan uangnya ke Budget asal pinjaman, mulai dari pinjaman paling lama. Kamu bisa mengubah jumlahnya sebelum menyimpan. Catatan ini muncul di Transactions sebagai **Borrows**. Untuk mengubahnya, hapus pinjamannya lalu tambahkan lagi.
+Saat seseorang membayar kembali, fintrace mengembalikan uangnya ke Budget asal pinjaman, mulai dari pinjaman paling lama. Kamu bisa mengubah jumlahnya sebelum menyimpan. Untuk satu item, buka menu ⋯ lalu pilih **Paid back**: sisa utang item itu dan tanggal hari ini sudah terisi, dan kamu bisa mengurangi jumlahnya atau mengganti tanggalnya. Untuk memperbaiki pinjaman, pilih **Edit** di menu yang sama. Orang dan arahnya tetap. Catatan ini muncul di Transactions sebagai **Borrows**.
 
 ### Wishlist
 

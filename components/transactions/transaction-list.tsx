@@ -2,7 +2,9 @@
 
 import { ArrowDownLeftIcon, ArrowsLeftRightIcon, ArrowUpRightIcon, DotsThreeIcon, PiggyBankIcon } from "@phosphor-icons/react";
 import { Menu } from "@base-ui/react/menu";
-import { addBorrow, deleteRecord, saveRecord } from "@/app/(app)/actions";
+import { useState } from "react";
+import { deleteRecord, saveRecord } from "@/app/(app)/actions";
+import { PaybackDialog } from "@/components/borrows/borrows";
 import { useRecord } from "@/components/record/record-provider";
 import { toasts } from "@/components/record/toast";
 import { menuPopup } from "@/components/shell/action";
@@ -66,6 +68,7 @@ export function Labelled({ look, children }: { look: Look | null; children: Reac
 /** The Transactions table on a desktop and a list on a phone. Tap a row to edit it; ⋯ holds the rest. */
 export function TransactionList({ rows }: { rows: TransactionRow[] }) {
   const { open } = useRecord();
+  const [paying, setPaying] = useState<TransactionRow | null>(null);
 
   const actions = {
     edit: (row: TransactionRow) => open({ initial: row.input, mode: "edit" }),
@@ -86,10 +89,7 @@ export function TransactionList({ rows }: { rows: TransactionRow[] }) {
         },
       });
     },
-    async payBack(row: TransactionRow) {
-      const error = await addBorrow({ ...row.payback, date: today() });
-      toasts.add({ title: error ?? `${formatMoney(row.payback!.amount)} paid back`, timeout: error ? 5000 : 3000 });
-    },
+    payBack: (row: TransactionRow) => setPaying(row),
   };
   // Opening rows and closed cycles are read-only: only Record again applies.
   const editable = (row: TransactionRow) => !row.isOpening && !row.closed;
@@ -183,6 +183,7 @@ export function TransactionList({ rows }: { rows: TransactionRow[] }) {
           </tbody>
         </table>
       </div>
+      <PaybackDialog payback={paying?.payback ?? null} onClose={() => setPaying(null)} />
     </>
   );
 }

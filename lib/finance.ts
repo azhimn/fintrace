@@ -283,8 +283,25 @@ export function dailySpending(txns: (Txn & { date: string })[], cycle: Row<typeo
 }
 
 /**
+ * What is still owed on each of one person's open rows, by id. Rows on the side of the balance
+ * are debts; rows the other way pay them off oldest first, the same order repaySplit uses.
+ */
+export function owedPerRow(rows: Row<typeof borrows, "id" | "amount" | "date">[]) {
+  const side = Math.sign(rows.reduce((s, r) => s + r.amount, 0));
+  let paid = rows.filter((r) => Math.sign(r.amount) === -side).reduce((s, r) => s + Math.abs(r.amount), 0);
+  const out = new Map<string, number>();
+  if (!side) return out;
+  for (const r of rows.filter((r) => Math.sign(r.amount) === side).sort((a, b) => a.date.localeCompare(b.date))) {
+    const covered = Math.min(paid, Math.abs(r.amount));
+    paid -= covered;
+    if (Math.abs(r.amount) > covered) out.set(r.id, Math.abs(r.amount) - covered);
+  }
+  return out;
+}
+
+/**
  * What the Paid back action sends for one borrow item, minus the date: the opposite way, through
- * the same Fund and back into (or out of) its own Budget, capped at what is still owed (`max`).
+ * the same Fund and back into (or out of) its own Budget, for what is still owed on it (`max`).
  */
 export function paybackOf(
   row: { item: string; amount: number; fundId: string | null; envelopeId: string | null },
