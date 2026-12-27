@@ -3,7 +3,7 @@ import { CloseCycle, StartDateEditor, StartFirstCycle } from "@/components/cycle
 import { AddressWindow, Band } from "@/components/shell/band";
 import { Section } from "@/components/shell/bits";
 import { addDays, daysBetween, nextPayDate, payDateOnOrBefore, today } from "@/lib/calendar";
-import { accountBalances, reconcile } from "@/lib/finance";
+import { accountBalances, combineSplits, pairBalances, reconcile } from "@/lib/finance";
 import { formatDate, formatMoney } from "@/lib/format";
 import { getDal } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "Cycles" };
 export default async function CyclesPage() {
   const dal = await getDal();
   const date = today();
-  const [cycles, settings, accounts] = await Promise.all([dal.cycles(), dal.settings(), dal.accounts()]);
+  const [cycles, settings, accounts, envelopes] = await Promise.all([dal.cycles(), dal.settings(), dal.accounts(), dal.envelopes()]);
   const payDay = settings?.defaultPayDay ?? 25;
   // Cycles close in order, so only the oldest open one offers Close.
   const closable = cycles.findLast((c) => c.status === "open");
@@ -25,11 +25,15 @@ export default async function CyclesPage() {
 
   // Before closing: Funds never counted this cycle, and counts the recorded balance doesn't match.
   const warnings: string[] = [];
+  let combines: string[] = [];
   if (closable) {
     const [txns, counts] = await Promise.all([dal.transactions(closable.id), dal.reconciliations(closable.id)]);
     const own = accounts.filter((a) => a.kind !== "external" && !a.archived);
     const name = new Map(own.map((a) => [a.id, a.name]));
     const uncounted = own.filter((a) => !counts.some((c) => c.accountId === a.id)).map((a) => a.name);
+    const unallocated = envelopes.find((e) => e.isSystem);
+    const budgetName = new Map(envelopes.map((e) => [e.id, e.name]));
+    if (unallocated) combines = combineSplits(pairBalances(accounts, txns), unallocated.id).combined.map((id) => budgetName.get(id) ?? "A Budget");
     if (uncounted.length) warnings.push(`Not counted this cycle: ${uncounted.join(", ")}`);
     for (const r of reconcile(accounts, accountBalances(accounts, txns), counts).rows)
       if (r.difference && name.has(r.accountId)) warnings.push(`${name.get(r.accountId)} shows ${formatMoney(Math.abs(r.difference))} ${r.difference > 0 ? "less" : "more"} than its last count`);
@@ -99,6 +103,7 @@ export default async function CyclesPage() {
                 suggested={after ? after.startDate : nextPayDate(closable.startDate, payDay)}
                 fixed={!!after}
                 warnings={warnings}
+                combines={combines}
               />
             </Section>
           )}

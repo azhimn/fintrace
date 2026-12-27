@@ -50,6 +50,7 @@ export function CloseCycle({
   suggested,
   fixed,
   warnings = [],
+  combines = [],
 }: {
   cycleId: string;
   name: string;
@@ -57,6 +58,8 @@ export function CloseCycle({
   fixed: boolean;
   /** Funds not counted or not matching, shown before closing so the numbers carried over are checked. */
   warnings?: string[];
+  /** Budgets spent from a Fund that didn't hold them, combined into the Funds that do when carried over. */
+  combines?: string[];
 }) {
   const [value, setValue] = useState(suggested);
   const [confirming, setConfirming] = useState(false);
@@ -94,6 +97,12 @@ export function CloseCycle({
                 ))}
               </ul>
             </div>
+          )}
+          {combines.length > 0 && (
+            <p className="text-sm text-muted-foreground">
+              Combines {combines.join(", ")} into the Funds that hold them, so no Fund carries a negative share. Every Budget and
+              Fund total stays the same.
+            </p>
           )}
           <p className="text-[0.9375rem]">
             Close {name} for good? The next cycle starts on {value ? formatDate(value) : "the date you picked"}. You can&apos;t

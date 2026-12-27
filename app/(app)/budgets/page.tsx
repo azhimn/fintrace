@@ -2,7 +2,7 @@ import { ArrowsLeftRightIcon } from "@phosphor-icons/react/ssr";
 import type { Metadata } from "next";
 import { AllocateButton, AllocateProvider } from "@/components/budgets/allocate";
 import { AddressWindow, Band } from "@/components/shell/band";
-import { Empty, IconBadge, Money, Section } from "@/components/shell/bits";
+import { Breakdown, breakdownOf, Empty, IconBadge, Money, Section } from "@/components/shell/bits";
 import { CycleStepper, pickCycle } from "@/components/shell/cycle-stepper";
 import { today } from "@/lib/calendar";
 import { envelopeBalances, goalPace, pairBalances, type EnvelopeBalance } from "@/lib/finance";
@@ -29,6 +29,9 @@ export default async function BudgetsPage({ searchParams }: PageProps<"/budgets"
     plan,
     accounts,
   );
+  const pairMap = pairBalances(accounts, txns);
+  const fundNames = new Map(accounts.map((a) => [a.id, a.name]));
+  const byFund = (id: string) => breakdownOf(pairMap, 1, id, fundNames);
   const spending = envelopes.filter((e) => !e.isSavings);
   const savings = envelopes.filter((e) => e.isSavings);
   const unallocated = envelopes.find((e) => e.isSystem);
@@ -100,6 +103,7 @@ export default async function BudgetsPage({ searchParams }: PageProps<"/budgets"
                     .join(" · ")}
                 </span>
               </AllocateButton>
+              <Breakdown label="By Fund" rows={byFund(e.id)} className="-mt-1 px-4 pb-2" />
             </li>
           );
         })}
@@ -149,11 +153,12 @@ export default async function BudgetsPage({ searchParams }: PageProps<"/budgets"
               }
               return (
                 <tr key={e.id} className="border-t border-divider">
-                  <td className="py-2.5 pl-4">
+                  <td className="py-2.5 pl-4 align-top">
                     <span className="flex items-center gap-2">
                       <IconBadge icon={iconOf(e, "wallet")} hue={envelopeHue(e)} className="size-6" />
                       {e.name}
                     </span>
+                    <Breakdown label="By Fund" rows={byFund(e.id)} className="ml-8 max-w-56" />
                   </td>
                   <td className="px-3 py-2.5 text-right">
                     <Money value={b.planned} className={cn(!b.planned && "text-muted-foreground")} />
@@ -199,7 +204,7 @@ export default async function BudgetsPage({ searchParams }: PageProps<"/budgets"
     </>
   );
 
-  const pairs = Object.fromEntries(pairBalances(accounts, txns));
+  const pairs = Object.fromEntries(pairMap);
   return (
     <AllocateProvider
       budgets={envelopes.map((e) => {
@@ -302,6 +307,7 @@ export default async function BudgetsPage({ searchParams }: PageProps<"/budgets"
                       )}
                       <span className={cn("mt-1.5 block text-xs", pace?.pastDue ? "text-destructive" : "text-muted-foreground")}>{note}</span>
                     </AllocateButton>
+                    <Breakdown label="By Fund" rows={byFund(e.id)} className="-mt-1 px-4 pb-2" />
                   </li>
                 );
               })}

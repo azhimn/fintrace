@@ -1,3 +1,4 @@
+import { CaretDownIcon } from "@phosphor-icons/react/ssr";
 import { formatMoney } from "@/lib/format";
 import { ICONS, type IconKey } from "@/lib/icons";
 import { cn } from "@/lib/utils";
@@ -48,4 +49,38 @@ export function IconBadge({ icon, hue, className }: { icon: IconKey; hue: string
       <Icon weight="fill" className="size-[55%]" />
     </span>
   );
+}
+
+/**
+ * A hidden list of how one Fund or Budget splits across the others, from pairBalances. Opens like
+ * the other disclosures; a negative share is red and named in the summary so it stands out shut.
+ */
+export function Breakdown({ label, rows, className }: { label: string; rows: { name: string; amount: number }[]; className?: string }) {
+  if (!rows.length) return null;
+  const negative = rows.some((r) => r.amount < 0);
+  return (
+    <details className={cn("disclosure group", className)}>
+      <summary className="-ml-2 flex h-9 w-fit cursor-pointer list-none items-center gap-1.5 rounded-button px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground [&::-webkit-details-marker]:hidden">
+        {label}
+        {negative && <span className="text-destructive">· split</span>}
+        <CaretDownIcon weight="fill" aria-hidden className="size-3 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-open:rotate-180" />
+      </summary>
+      <ul className="mt-1 mb-1 overflow-hidden rounded-field bg-field text-sm">
+        {rows.map((r) => (
+          <li key={r.name} className="flex items-center justify-between gap-3 border-t border-divider px-3 py-1.5 first:border-t-0">
+            <span className="min-w-0 truncate">{r.name}</span>
+            <Money value={r.amount} />
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+/** pairBalances as Breakdown rows for one Fund (side 0) or one Budget (side 1), largest first, zeros left out. */
+export function breakdownOf(pairs: Map<string, number>, side: 0 | 1, id: string, names: Map<string, string>) {
+  return [...pairs]
+    .filter(([key, amount]) => amount && key.split("|")[side] === id)
+    .map(([key, amount]) => ({ name: names.get(key.split("|")[1 - side]) ?? "Unallocated", amount }))
+    .sort((a, b) => b.amount - a.amount);
 }

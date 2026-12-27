@@ -3,7 +3,7 @@ import Link from "next/link";
 import { RecentList } from "@/components/overview/recent-list";
 import { NeedsWants } from "@/components/overview/needs-wants";
 import { AddressWindow, Band } from "@/components/shell/band";
-import { Empty, IconBadge, Money, Section } from "@/components/shell/bits";
+import { Breakdown, breakdownOf, Empty, IconBadge, Money, Section } from "@/components/shell/bits";
 import { daysBetween, today } from "@/lib/calendar";
 import {
   accountBalances,
@@ -50,7 +50,9 @@ export default async function OverviewPage() {
 
   const balances = accountBalances(accounts, txns);
   const savingsIds = new Set(envelopes.filter((e) => e.isSavings).map((e) => e.id));
-  const inSavings = savingsHeld(accounts, pairBalances(accounts, txns), savingsIds);
+  const pairs = pairBalances(accounts, txns);
+  const budgetNames = new Map(envelopes.map((e) => [e.id, e.name]));
+  const inSavings = savingsHeld(accounts, pairs, savingsIds);
   const usable = usableFunds(accounts, balances) - inSavings;
   const total = totalFunds(balances);
   const own = accounts.filter((a) => a.kind !== "external" && !a.archived);
@@ -126,7 +128,8 @@ export default async function OverviewPage() {
               ) : (
                 <ul className="rounded-panel bg-panel">
                   {own.map((a) => (
-                    <li key={a.id} className="flex items-center justify-between gap-4 border-t border-divider px-4 py-3 text-[0.9375rem] first:border-t-0">
+                    <li key={a.id} className="border-t border-divider px-4 py-3 text-[0.9375rem] first:border-t-0">
+                      <div className="flex items-center justify-between gap-4">
                       <span className="flex min-w-0 items-center gap-3">
                         <IconBadge icon={iconOf(a, "wallet")} hue={hueVar(a.hue)} />
                         <span className="min-w-0">
@@ -139,6 +142,8 @@ export default async function OverviewPage() {
                         </span>
                       </span>
                       <Money value={balances.get(a.id) ?? 0} />
+                      </div>
+                      <Breakdown label="By Budget" rows={breakdownOf(pairs, 0, a.id, budgetNames)} className="mt-1 ml-11" />
                     </li>
                   ))}
                 </ul>

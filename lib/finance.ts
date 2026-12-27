@@ -124,26 +124,17 @@ export function envelopeBalances(envelopeIds: string[], txns: Txn[], plan: PlanI
     envelopeIds.map((id): [string, EnvelopeBalance] => {
       const sum = (rows: Flow[]) => rows.reduce((s, t) => s + lineTotal(t), 0);
       const planned = sum(plan.filter((p) => isSpend(p) && p.sourceEnvelopeId === id));
-      const allocated = sum(
-        txns.filter(
-          (t) =>
-            t.destEnvelopeId === id &&
-            (t.isOpening || t.type === "income" || moves(t)),
-        ),
-      );
+      // Net of moves between Budgets, so moving money in and back out doesn't inflate it.
+      const allocated =
+        sum(txns.filter((t) => t.destEnvelopeId === id && (t.isOpening || t.type === "income" || moves(t)))) -
+        sum(txns.filter((t) => !t.isOpening && t.sourceEnvelopeId === id && moves(t)));
       const spent = sum(txns.filter((t) => !t.isOpening && !isLoan(t) && isSpend(t) && !kept(t, own) && t.sourceEnvelopeId === id));
-      const movedOut = sum(
-        txns.filter(
-          (t) =>
-            !t.isOpening &&
-            t.sourceEnvelopeId === id &&
-            (moves(t) || (isLoan(t) && isSpend(t))),
-        ),
-      );
+      // What left through borrows: lent out, not spent.
+      const movedOut = sum(txns.filter((t) => !t.isOpening && t.sourceEnvelopeId === id && isLoan(t) && isSpend(t)));
       const remaining = allocated - spent - movedOut;
       return [
         id,
-        { planned, allocated, spent, movedOut, remaining, used: allocated ? spent / allocated : null, overBudget: remaining < 0 },
+        { planned, allocated, spent, movedOut, remaining, used: allocated > 0 ? spent / allocated : null, overBudget: remaining < 0 },
       ];
     }),
   );
@@ -392,4 +383,42 @@ export function goalPace(goal: number, held: number, goalDate: string | null, da
   const months = (y2 - y1) * 12 + (m2 - m1) + (d2 >= d1 ? 0 : -1);
   const pastDue = goalDate < date && left > 0;
   return { left, progress, months: Math.max(0, months), perMonth: Math.ceil(left / Math.max(1, months)), pastDue };
+}
+
+/**
+ * Close cycle's carry-over without split Budgets. When a Budget has money in one Fund and is below
+ * zero in another (it was spent from a Fund that didn't hold it), the negative pairs are paid back
+ * from the positive ones, largest first, and each Fund's Unallocated takes up the difference. Every
+ * Budget total and every Fund total stays the same. A Budget below zero overall keeps what's left
+ * of its overspend; Unallocated itself is never combined. Returns the new pairs and the Budgets combined.
+ */
+export function combineSplits(pairs: Map<string, number>, unallocatedId: string) {
+  const out = new Map(pairs);
+  const combined: string[] = [];
+  const add = (key: string, n: number) => out.set(key, (out.get(key) ?? 0) + n);
+  const byBudget = new Map<string, { account: string; amount: number }[]>();
+  for (const [key, amount] of pairs) {
+    const [account, envelope] = key.split("|");
+    if (!envelope || envelope === unallocatedId || !amount) continue;
+    byBudget.set(envelope, [...(byBudget.get(envelope) ?? []), { account, amount }]);
+  }
+  for (const [envelope, rows] of byBudget) {
+    const pos = rows.filter((r) => r.amount > 0).sort((a, b) => b.amount - a.amount);
+    const neg = rows.filter((r) => r.amount < 0).sort((a, b) => a.amount - b.amount);
+    if (!pos.length || !neg.length) continue;
+    const left = Math.min(pos.reduce((s, r) => s + r.amount, 0), -neg.reduce((s, r) => s + r.amount, 0));
+    combined.push(envelope);
+    // Same amount leaves the positive side and fills the negative side, through each Fund's Unallocated.
+    for (const [side, sign] of [[pos, -1], [neg, 1]] as const) {
+      let rest = left;
+      for (const r of side) {
+        const take = Math.min(rest, Math.abs(r.amount));
+        if (!take) break;
+        add(`${r.account}|${envelope}`, sign * take);
+        add(`${r.account}|${unallocatedId}`, -sign * take);
+        rest -= take;
+      }
+    }
+  }
+  return { pairs: out, combined };
 }

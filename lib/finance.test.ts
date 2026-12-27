@@ -5,6 +5,7 @@ import {
   type Txn,
   accountBalances,
   borrowBalances,
+  combineSplits,
   owedPerRow,
   paybackOf,
   repaySplit,
@@ -153,14 +154,14 @@ describe("running balance", () => {
 describe("envelope balances", () => {
   const envs = envelopeBalances(envelopes, txns, plan, accounts);
 
-  it("computes planned, allocated, spent, moved out and remaining", () => {
+  it("computes planned, allocated (net of moves between Budgets), spent and remaining", () => {
     expect(envs.get("unallocated")).toEqual({
       planned: 500_000,
-      allocated: 500_000 + 3_789_316,
+      allocated: 500_000 + 3_789_316 - 1_100_000,
       spent: 500_000,
-      movedOut: 1_100_000,
+      movedOut: 0,
       remaining: 2_689_316,
-      used: 500_000 / 4_289_316,
+      used: 500_000 / 3_189_316,
       overBudget: false,
     });
     expect(envs.get("meal")).toMatchObject({ planned: 700_000, allocated: 700_000, spent: 75_000, movedOut: 0, remaining: 625_000 });
@@ -182,7 +183,7 @@ describe("envelope balances", () => {
       row({ type: "transfer", sourceAccountId: "jago", sourceEnvelopeId: "fuel", destAccountId: "jago", destEnvelopeId: "meal", amount: 100_000 }),
       row({ type: "expense", sourceAccountId: "jago", sourceEnvelopeId: "fuel", destAccountId: "external", amount: 80_000 }),
     ], [], accounts).get("fuel")!;
-    expect(over).toMatchObject({ movedOut: 100_000, remaining: -4_951, overBudget: true });
+    expect(over).toMatchObject({ allocated: 100_000, movedOut: 0, remaining: -4_951, overBudget: true });
   });
   it("counts money lent out as moved out, not spent", () => {
     const lent = envelopeBalances(["meal"], [
@@ -419,8 +420,8 @@ describe("savings", () => {
 
   it("moves a kept saving between Budgets, inside the Fund", () => {
     const envs = envelopeBalances(envelopes, all, [], accounts);
-    expect(envs.get("investment")).toMatchObject({ allocated: 250_000, spent: 0, movedOut: 30_000, remaining: 220_000 });
-    expect(envs.get("unallocated")!.movedOut).toBe(1_100_000 + 250_000);
+    expect(envs.get("investment")).toMatchObject({ allocated: 220_000, spent: 0, movedOut: 0, remaining: 220_000 });
+    expect(envs.get("unallocated")!.allocated).toBe(500_000 + 3_789_316 - 1_100_000 - 250_000);
     expect(accountBalances(accounts, all).get("jago")).toBe(balances.get("jago")! - 50_000);
     expect([...envs.values()].reduce((s, e) => s + e.remaining, 0)).toBe(totalFunds(accountBalances(accounts, all)));
   });
@@ -448,5 +449,40 @@ describe("savings", () => {
     expect(goalPace(1_000_000, 400_000, "2027-06-26", "2026-12-27")).toMatchObject({ months: 5, perMonth: 120_000 });
     expect(goalPace(1_000_000, 400_000, "2026-12-01", "2026-12-27")).toMatchObject({ months: 0, perMonth: 600_000, pastDue: true });
     expect(goalPace(1_000_000, 1_200_000, "2026-12-01", "2026-12-27")).toMatchObject({ left: 0, progress: 1, pastDue: false });
+  });
+});
+
+describe("combine splits at close", () => {
+  const sumBy = (m: Map<string, number>, side: 0 | 1) => {
+    const out: Record<string, number> = {};
+    for (const [k, v] of m) out[k.split("|")[side]] = (out[k.split("|")[side]] ?? 0) + v;
+    return out;
+  };
+  const tidy = (m: Map<string, number>) => Object.fromEntries([...m].filter(([, v]) => v));
+
+  it("pays a split Budget's negative pairs from its positive one, through Unallocated", () => {
+    // The 27 Dec Wants carry-over: Jago +77.000, Cash −36.000, Mandiri −41.000.
+    const pairs = new Map([["jago|wants", 77_000], ["cash|wants", -36_000], ["mandiri|wants", -41_000], ["jago|un", 4_000_000], ["cash|un", 300_000]]);
+    const { pairs: out, combined } = combineSplits(pairs, "un");
+    expect(combined).toEqual(["wants"]);
+    expect(tidy(out)).toEqual({ "jago|un": 4_077_000, "cash|un": 264_000, "mandiri|un": -41_000 });
+    expect(sumBy(out, 0)).toEqual(sumBy(pairs, 0));
+    expect(sumBy(out, 1).wants).toBe(0);
+  });
+
+  it("keeps an overspend, and leaves single-Fund, all-negative and Unallocated pairs alone", () => {
+    const pairs = new Map([
+      ["jago|meal", 30_000], ["cash|meal", -50_000], ["mandiri|meal", -20_000],
+      ["jago|fuel", 51_670],
+      ["cash|gifts", -10_000], ["mandiri|gifts", -5_000],
+      ["jago|un", 100], ["cash|un", -100],
+    ]);
+    const { pairs: out, combined } = combineSplits(pairs, "un");
+    expect(combined).toEqual(["meal"]);
+    // Meal's 30.000 pays the largest negative first; 40.000 of overspend stays visible.
+    expect(tidy(out)).toMatchObject({ "cash|meal": -20_000, "mandiri|meal": -20_000, "jago|fuel": 51_670, "cash|gifts": -10_000, "mandiri|gifts": -5_000, "jago|un": 30_100, "cash|un": -30_100 });
+    expect(out.get("jago|meal")).toBe(0);
+    expect(sumBy(out, 0)).toEqual(sumBy(pairs, 0));
+    expect(sumBy(out, 1)).toEqual(sumBy(pairs, 1));
   });
 });
