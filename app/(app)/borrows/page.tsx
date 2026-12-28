@@ -11,7 +11,8 @@ export const metadata: Metadata = { title: "Borrows" };
 
 export default async function BorrowsPage() {
   const dal = await getDal();
-  const [rows, accounts, envelopes, money] = await Promise.all([dal.borrows(), dal.accounts(), dal.envelopes(), dal.borrowMoney()]);
+  const [rows, accounts, envelopes, money, shares] = await Promise.all([dal.borrows(), dal.accounts(), dal.envelopes(), dal.borrowMoney(), dal.borrowShares()]);
+  const shareOf = new Map(shares.map((s) => [s.person, s.token]));
   const names = new Map(accounts.map((a) => [a.id, a.name]));
   const personOf = (b: (typeof rows)[number]) => (b.lender === SELF ? b.lendee : b.lender);
   const line = (b: (typeof rows)[number]): BorrowRow => ({
@@ -69,6 +70,7 @@ export default async function BorrowsPage() {
                         key={p.person}
                         person={p.person}
                         net={p.net}
+                        share={shareOf.get(p.person) ?? null}
                         rows={rows.filter((b) => !b.settled && personOf(b) === p.person).map(line)}
                       />
                     ))}

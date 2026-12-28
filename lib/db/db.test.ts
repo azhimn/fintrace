@@ -8,7 +8,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { scopedTo } from "../dal";
 import { accountBalances, envelopeBalances, lineTotal, pairBalances, repaySplit, savingsHeld } from "../finance";
 import type { Db } from "./index";
-import { accounts, categories, cycles, envelopes, pushSubscriptions, settings, subcategories, transactions, wishlist } from "./schema";
+import { accounts, borrows, categories, cycles, envelopes, pushSubscriptions, settings, subcategories, transactions, wishlist } from "./schema";
+import { sharedBorrows } from "../share";
 import { localNow } from "../calendar";
 import { sendDueReminders } from "../push";
 import { changePassword, createUser, deleteUser, listUsers, renameUser, resetPassword } from "../users";
@@ -798,5 +799,35 @@ describe("M5 supporting screens", () => {
     expect(await deleteUser(db, dave, alice)).toBeNull();
     expect(await db.select().from(cycles).where(eq(cycles.userId, dave))).toEqual([]);
     expect(await deleteUser(db, dave, alice)).toMatch(/no longer exists/);
+  });
+});
+
+describe("borrow share links", () => {
+  it("show one person their rows only, change on New link and stop on Stop", async () => {
+    const dal = scopedTo(db, alice);
+    await db.insert(borrows).values([
+      { userId: alice, lender: "Me", lendee: "Brother", item: "Lunch", amount: 50_000, date: "2026-12-01" },
+      { userId: alice, lender: "Brother", lendee: "Me", item: "Paid back", amount: -20_000, date: "2026-12-05" },
+      { userId: alice, lender: "Me", lendee: "Cousin", item: "Fuel", amount: 30_000, date: "2026-12-02" },
+      { userId: bob, lender: "Me", lendee: "Brother", item: "Bob's loan", amount: 99_000, date: "2026-12-03" },
+    ]);
+    expect(await dal.shareBorrows("Nobody")).toBe("Nothing to share with them");
+    expect(await dal.shareBorrows("Brother")).toBeNull();
+    const [first] = await dal.borrowShares();
+    expect(first.token).toMatch(/^[\w-]{32}$/);
+
+    const shared = await sharedBorrows(db, first.token);
+    expect(shared?.person).toBe("Brother");
+    expect(shared?.rows.map((r) => r.item).sort()).toEqual(["Lunch", "Paid back"]);
+    expect(await scopedTo(db, bob).borrowShares()).toEqual([]);
+
+    await dal.shareBorrows("Brother");
+    const [second] = await dal.borrowShares();
+    expect(second.token).not.toBe(first.token);
+    expect(await sharedBorrows(db, first.token)).toBeNull();
+
+    expect(await dal.stopSharing("Brother")).toBe(true);
+    expect(await sharedBorrows(db, second.token)).toBeNull();
+    expect(await sharedBorrows(db, "../../etc")).toBeNull();
   });
 });

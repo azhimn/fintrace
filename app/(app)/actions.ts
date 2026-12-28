@@ -143,6 +143,8 @@ export const addBorrow = async (input: unknown) => settle((await getDal()).addBo
 export const updateBorrow = async (id: string, input: unknown) => settle((await getDal()).updateBorrow(id, input));
 export const settleBorrows = async (person: string) => settle((await getDal()).settleBorrows(person));
 export const deleteBorrow = async (id: string) => settle((await getDal()).deleteBorrow(id));
+export const shareBorrows = async (person: string) => settle((await getDal()).shareBorrows(person));
+export const stopSharing = async (person: string) => settle((await getDal()).stopSharing(person));
 
 export const saveWish = async (input: unknown) => settle((await getDal()).saveWish(input));
 export const setAcquired = async (id: string, acquired: boolean) => settle((await getDal()).setAcquired(id, acquired));

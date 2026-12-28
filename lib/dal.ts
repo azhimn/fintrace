@@ -1,10 +1,12 @@
 import "server-only";
+import { randomBytes } from "node:crypto";
 import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, max, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { addDays, cycleName, daysBetween, isTimeZone, nextPayDate, today } from "./calendar";
 import type { Db } from "./db";
 import {
   accounts,
+  borrowShares,
   borrows,
   categories,
   cycles,
@@ -874,6 +876,33 @@ export function scopedTo(db: Db, userId: string) {
         if (built.records.length) await tx.insert(transactions).values(built.records.map((r) => ({ ...r, borrowId: id })));
       });
       return null;
+    },
+
+    /** Each person with a share link, and its token. */
+    borrowShares: () => db.select({ person: borrowShares.person, token: borrowShares.token }).from(borrowShares).where(eq(borrowShares.userId, userId)),
+
+    /** Makes a share link for `person`, or replaces theirs so the old one stops working. */
+    shareBorrows: async (person: string) => {
+      if (typeof person !== "string" || person === SELF) return "Nothing to share with them";
+      const [any] = await db
+        .select({ id: borrows.id })
+        .from(borrows)
+        .where(and(eq(borrows.userId, userId), or(and(eq(borrows.lender, person), eq(borrows.lendee, SELF)), and(eq(borrows.lendee, person), eq(borrows.lender, SELF)))))
+        .limit(1);
+      if (!any) return "Nothing to share with them";
+      // 24 random bytes: 32 URL-safe characters nobody can guess.
+      const token = randomBytes(24).toString("base64url");
+      await db
+        .insert(borrowShares)
+        .values({ token, userId, person })
+        .onConflictDoUpdate({ target: [borrowShares.userId, borrowShares.person], set: { token, createdAt: new Date() } });
+      return null;
+    },
+
+    /** Turns off `person`'s share link. */
+    stopSharing: async (person: string) => {
+      if (typeof person !== "string") return false;
+      return (await db.delete(borrowShares).where(and(eq(borrowShares.userId, userId), eq(borrowShares.person, person))).returning({ token: borrowShares.token })).length > 0;
     },
 
     /** Marks every open row with `person` settled, only when they add up to zero. */

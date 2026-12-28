@@ -71,6 +71,13 @@
       "when": 1798368555617,
       "tag": "0009_reminders",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798445494357,
+      "tag": "0010_borrow_shares",
+      "breakpoints": true
     }
   ]
 }
