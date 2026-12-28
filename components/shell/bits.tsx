@@ -1,4 +1,5 @@
 import { CaretDownIcon } from "@phosphor-icons/react/ssr";
+import Link from "next/link";
 import { formatMoney } from "@/lib/format";
 import { ICONS, type IconKey } from "@/lib/icons";
 import { cn } from "@/lib/utils";
@@ -95,4 +96,18 @@ export function breakdownOf(pairs: Map<string, number>, side: 0 | 1, id: string,
     .filter(([key, amount]) => amount && key.split("|")[side] === id)
     .map(([key, amount]) => ({ name: names.get(key.split("|")[1 - side]) ?? "Unallocated", amount }))
     .sort((a, b) => b.amount - a.amount);
+}
+
+/** Newer or Older: a quiet link, or a dimmed placeholder at either end. */
+export function PageLink({ href, disabled, children }: { href: string; disabled: boolean; children: React.ReactNode }) {
+  const cls = "flex h-11 items-center gap-1.5 rounded-button px-3 text-[0.9375rem]";
+  return disabled ? (
+    <span aria-disabled className={cn(cls, "text-muted-foreground opacity-50")}>
+      {children}
+    </span>
+  ) : (
+    <Link href={href} className={cn(cls, "hover:bg-accent")}>
+      {children}
+    </Link>
+  );
 }

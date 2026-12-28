@@ -1,8 +1,7 @@
 import { CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react/ssr";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { AddressWindow, Band } from "@/components/shell/band";
-import { Empty, Money, Section } from "@/components/shell/bits";
+import { Empty, Money, PageLink, Section } from "@/components/shell/bits";
 import { pickCycle } from "@/components/shell/cycle-stepper";
 import { Filters } from "@/components/transactions/filters";
 import { PageSize } from "@/components/transactions/page-size";
@@ -16,7 +15,6 @@ import { envelopeHue, hueVar } from "@/lib/hue";
 import { iconOf } from "@/lib/icons";
 import { PAGE_SIZES, rowToInput } from "@/lib/record";
 import { getDal } from "@/lib/session";
-import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Transactions" };
 
@@ -166,19 +164,5 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
         </Section>
       </main>
     </>
-  );
-}
-
-/** Newer or Older: a quiet link, or a dimmed placeholder at either end. */
-function PageLink({ href, disabled, children }: { href: string; disabled: boolean; children: React.ReactNode }) {
-  const cls = "flex h-11 items-center gap-1.5 rounded-button px-3 text-[0.9375rem]";
-  return disabled ? (
-    <span aria-disabled className={cn(cls, "text-muted-foreground opacity-50")}>
-      {children}
-    </span>
-  ) : (
-    <Link href={href} className={cn(cls, "hover:bg-accent")}>
-      {children}
-    </Link>
   );
 }
