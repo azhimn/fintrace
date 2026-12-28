@@ -3,7 +3,8 @@
 import { ArrowDownLeftIcon, ArrowUpRightIcon, CaretDownIcon, CheckCircleIcon } from "@phosphor-icons/react";
 import { Dialog } from "@base-ui/react/dialog";
 import { createContext, use, useId, useState } from "react";
-import { addBorrow, deleteBorrow, settleBorrows, updateBorrow } from "@/app/(app)/actions";
+import { addBorrow, deleteBorrow, settleBorrows, shareBorrows, stopSharing, updateBorrow } from "@/app/(app)/actions";
+import { toasts } from "@/components/record/toast";
 import { DateField } from "@/components/record/record-form";
 import { fieldClass, labelClass, RowMenu, SlidingPill, useAction } from "@/components/shell/action";
 import { Button } from "@/components/ui/button";
@@ -259,7 +260,20 @@ const PAGE = 10;
  * One person's open rows and their net, as an accordion that starts closed. Opening shows the
  * newest rows first (they arrive newest first). Mark settled appears once the net is zero.
  */
-export function PersonGroup({ person, net, rows, settled }: { person: string; net: number; rows: BorrowRow[]; settled?: boolean }) {
+export function PersonGroup({
+  person,
+  net,
+  rows,
+  settled,
+  share,
+}: {
+  person: string;
+  net: number;
+  rows: BorrowRow[];
+  settled?: boolean;
+  /** The token of this person's share link, null when not shared; left out where sharing isn't offered. */
+  share?: string | null;
+}) {
   const { run, pending, alert } = useAction();
   const [open, setOpen] = useState(false);
   const [count, setCount] = useState(RECENT);
@@ -344,6 +358,7 @@ export function PersonGroup({ person, net, rows, settled }: { person: string; ne
               {left > 0 ? `Show ${Math.min(PAGE, left)} more` : "Show fewer"}
             </button>
           )}
+          {share !== undefined && <ShareLink person={person} token={share} />}
         </div>
       </div>
       {alert && <div className="px-4 pb-3">{alert}</div>}
@@ -478,5 +493,48 @@ function PaybackFields({ payback, onClose }: { payback: Payback; onClose: () => 
         </Button>
       </div>
     </form>
+  );
+}
+
+/** Lets the user give `person` a read-only link to what's between them, and take it back. */
+function ShareLink({ person, token }: { person: string; token: string | null }) {
+  const { run, pending, alert } = useAction();
+  const quiet = "h-11 shrink-0 rounded-button px-3 text-sm text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50";
+  async function copy() {
+    const url = `${location.origin}/share/${token}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toasts.add({ title: `Link for ${person} copied`, timeout: 3000 });
+    } catch {
+      toasts.add({ title: url, timeout: 10000 });
+    }
+  }
+  return (
+    <div className="mx-4 mt-1 mb-3 rounded-field bg-field py-2 pr-2 pl-3">
+      {token ? (
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <p className="text-sm text-muted-foreground">{person} can see this with a link</p>
+          <span className="flex">
+            <button type="button" onClick={copy} className={cn(quiet, "text-foreground")}>
+              Copy link
+            </button>
+            <button type="button" disabled={pending} onClick={() => run(() => shareBorrows(person), "New link made. The old one stopped working")} className={quiet}>
+              New link
+            </button>
+            <button type="button" disabled={pending} onClick={() => run(() => stopSharing(person), `Stopped sharing with ${person}`)} className={cn(quiet, "hover:text-destructive")}>
+              Stop
+            </button>
+          </span>
+        </div>
+      ) : (
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm text-muted-foreground">Show {person} this list, no account needed</p>
+          <button type="button" disabled={pending} onClick={() => run(() => shareBorrows(person), `Link for ${person} ready. Tap Copy link`)} className={cn(quiet, "text-foreground")}>
+            Make a link
+          </button>
+        </div>
+      )}
+      {alert}
+    </div>
   );
 }

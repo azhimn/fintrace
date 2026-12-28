@@ -15,6 +15,7 @@ import {
   smallint,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import type { AdapterAccountType } from "next-auth/adapters";
@@ -290,6 +291,18 @@ export const borrows = pgTable(
     settled: boolean("settled").notNull().default(false),
   },
   (t) => [index("borrows_user_idx").on(t.userId)],
+);
+
+// A read-only link that shows one person what's between them and the user, without signing in.
+export const borrowShares = pgTable(
+  "borrow_shares",
+  {
+    token: text("token").primaryKey(),
+    userId: userId(),
+    person: text("person").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("borrow_shares_user_person_idx").on(t.userId, t.person)],
 );
 
 export const wishlist = pgTable(
