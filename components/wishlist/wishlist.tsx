@@ -72,8 +72,10 @@ const fromWish = (w: Wish): Form => ({
   reason: w.reason ?? "",
 });
 
+type Plan = { cycleId: string; cycleStart: string } | null;
+
 /** The wishlist, sorted by priority then relative priority, with the add and edit form beside it. */
-export function Wishlist({ items }: { items: Wish[] }) {
+export function Wishlist({ items, plan }: { items: Wish[]; /** The open cycle a wish can be planned into. */ plan: Plan }) {
   const [form, setForm] = useState<Form>(blank);
   const [editing, setEditing] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
@@ -97,7 +99,7 @@ export function Wishlist({ items }: { items: Wish[] }) {
           ) : (
             <ul className="rounded-panel bg-panel">
               {open.map((w) => (
-                <WishRow key={w.id} wish={w} onEdit={() => edit(w)} />
+                <WishRow key={w.id} wish={w} plan={plan} onEdit={() => edit(w)} />
               ))}
             </ul>
           )}
@@ -106,7 +108,7 @@ export function Wishlist({ items }: { items: Wish[] }) {
           <Section title={`Acquired · ${acquired.length}`}>
             <ul className="rounded-panel bg-panel">
               {acquired.map((w) => (
-                <WishRow key={w.id} wish={w} onEdit={() => edit(w)} />
+                <WishRow key={w.id} wish={w} plan={null} onEdit={() => edit(w)} />
               ))}
             </ul>
           </Section>
@@ -129,7 +131,7 @@ export function Wishlist({ items }: { items: Wish[] }) {
   );
 }
 
-function WishRow({ wish, onEdit }: { wish: Wish; onEdit: () => void }) {
+function WishRow({ wish, plan, onEdit }: { wish: Wish; plan: Plan; onEdit: () => void }) {
   const { open } = useRecord();
   const { run, pending, alert } = useAction();
   const total = wish.total ?? lineTotal({ quantity: wish.quantity, amount: wish.price, discount: wish.discount });
@@ -188,6 +190,28 @@ function WishRow({ wish, onEdit }: { wish: Wish; onEdit: () => void }) {
           <RowMenu
             label={`Actions for ${wish.item}`}
             actions={[
+              ...(plan
+                ? [
+                    {
+                      label: "Add to plan",
+                      // The plan form opens filled in; the user picks the Fund and Budget and saves.
+                      onClick: () =>
+                        open({
+                          plan,
+                          initial: {
+                            item: wish.item,
+                            type: "expense",
+                            amount: wish.price,
+                            quantity: wish.quantity,
+                            discount: wish.discount,
+                            unit: wish.unit,
+                            classification: "wants",
+                            frequency: wish.time === "Monthly" ? "monthly" : wish.time === "Quarterly" ? "quarterly" : "once",
+                          },
+                        }),
+                    },
+                  ]
+                : []),
               { label: "Edit", onClick: onEdit },
               { label: "Delete", destructive: true, onClick: () => run(() => deleteWish(wish.id), `Deleted ${wish.item}`) },
             ]}
