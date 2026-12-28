@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "Reconcile" };
 export default async function ReconcilePage({ searchParams }: PageProps<"/reconcile">) {
   const dal = await getDal();
   const date = today();
-  const [cycles, accounts] = await Promise.all([dal.cycles(), dal.accounts()]);
+  const [cycles, accounts, envelopes] = await Promise.all([dal.cycles(), dal.accounts(), dal.envelopes()]);
   const cycle = pickCycle(cycles, (await searchParams).cycle, date);
   const [txns, counts] = cycle ? await Promise.all([dal.transactions(cycle.id), dal.reconciliations(cycle.id)]) : [[], []];
 
@@ -24,6 +24,7 @@ export default async function ReconcilePage({ searchParams }: PageProps<"/reconc
   // Adjustments land on today, or the nearest day inside the cycle when today is outside it.
   const adjustOn = cycle ? (date < cycle.startDate ? cycle.startDate : date > cycle.endDate ? cycle.endDate : date) : date;
   const off = result.rows.filter((r) => r.difference !== 0).length;
+  const budgets = [...envelopes.filter((e) => e.isSystem), ...envelopes.filter((e) => !e.isSystem)].map((e) => ({ id: e.id, name: e.name }));
 
   const rows = (list: typeof own) => (
     <ul className="rounded-panel bg-panel">
@@ -42,6 +43,7 @@ export default async function ReconcilePage({ searchParams }: PageProps<"/reconc
             open={open}
             external={external}
             adjustOn={adjustOn}
+            budgets={budgets}
           />
         );
       })}
