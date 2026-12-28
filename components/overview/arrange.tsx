@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { reorder } from "@/app/(app)/actions";
-import { moved, Order } from "@/components/settings/lists";
+import { moved, movedToEnd, Order } from "@/components/settings/lists";
 import { useAction } from "@/components/shell/action";
 import { Section } from "@/components/shell/bits";
 import { cn } from "@/lib/utils";
@@ -62,6 +62,8 @@ export function ArrangeSection({
                     name={r.name}
                     up={moved(all, r.id, -1, (x) => shown.has(x.id))}
                     down={moved(all, r.id, 1, (x) => shown.has(x.id))}
+                    top={movedToEnd(all, r.id, "top", (x) => shown.has(x.id))}
+                    bottom={movedToEnd(all, r.id, "bottom", (x) => shown.has(x.id))}
                     run={(ids) => !pending && run(() => reorder(list, ids))}
                   />
                 </>
