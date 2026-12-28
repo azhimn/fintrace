@@ -38,6 +38,7 @@ export type State = {
   note: string;
   tags: string;
   planItemId: string | null;
+  wishlistId: string | null;
   frequency: Frequency;
 };
 
@@ -96,6 +97,7 @@ export function fromInput(d: PlanInput): Partial<State> {
   if (d.note !== undefined) out.note = d.note ?? "";
   if (d.tags !== undefined) out.tags = d.tags.join(", ");
   if (d.planItemId !== undefined) out.planItemId = d.planItemId ?? null;
+  if (d.wishlistId !== undefined) out.wishlistId = d.wishlistId ?? null;
   return out;
 }
 
@@ -119,6 +121,7 @@ export function blank(funds: Funds, keep?: Pick<State, "type" | "sourceAccountId
     note: "",
     tags: "",
     planItemId: null,
+    wishlistId: null,
     frequency: "once",
     ...keep,
   };
@@ -147,6 +150,7 @@ export function toInput(s: State) {
     note: s.note,
     tags: s.tags.split(",").map((t) => t.trim()).filter(Boolean),
     planItemId: s.planItemId,
+    wishlistId: s.wishlistId,
   } satisfies RecordInput;
   return input;
 }
@@ -202,7 +206,7 @@ export function RecordForm({ data, initial, plan, mode = "add", onDone, onClose,
 
   function pick(s: Suggestion) {
     setState((prev) => {
-      const next = { ...prev, ...fromInput(s.fill), planItemId: s.fill.planItemId ?? null };
+      const next = { ...prev, ...fromInput(s.fill), planItemId: s.fill.planItemId ?? null, wishlistId: s.fill.wishlistId ?? null };
       return s.fill.sourceAccountId ? next : withType(next, next.type, funds);
     });
     setErrors({});
@@ -393,7 +397,9 @@ export function RecordForm({ data, initial, plan, mode = "add", onDone, onClose,
                   value={state.item}
                   onChange={(v) => {
                     set("item", v);
+                    // A new name is no longer that plan item or wish.
                     if (state.planItemId) set("planItemId", null);
+                    if (state.wishlistId) set("wishlistId", null);
                   }}
                   onPick={pick}
                   placeholder={plan ? "What are you planning for?" : undefined}

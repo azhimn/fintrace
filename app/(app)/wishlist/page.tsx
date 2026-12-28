@@ -14,6 +14,7 @@ export default async function WishlistPage() {
   const date = today();
   const openCycles = cycles.filter((c) => c.status === "open");
   const cycle = openCycles.find((c) => c.startDate <= date && c.endDate >= date) ?? openCycles[0];
+  const links = cycle ? await dal.wishLinks(cycle.id) : null;
   const open = items.filter((w) => !w.acquired);
   const top = open[0];
 
@@ -43,7 +44,12 @@ export default async function WishlistPage() {
       </Band>
 
       <main className="mx-auto max-w-5xl px-5 lg:px-8">
-        <Wishlist items={items} plan={cycle ? { cycleId: cycle.id, cycleStart: cycle.startDate } : null} />
+        <Wishlist
+          items={items}
+          plan={cycle ? { cycleId: cycle.id, cycleStart: cycle.startDate, name: cycle.name } : null}
+          planned={links ? Object.fromEntries(links.planned) : {}}
+          paid={links ? [...links.paid] : []}
+        />
       </main>
     </>
   );

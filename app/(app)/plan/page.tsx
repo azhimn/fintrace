@@ -37,7 +37,8 @@ export default async function PlanPage({ searchParams }: PageProps<"/plan">) {
   }
 
   // Ordered by sort_no (plan) and by date, then created_at (transactions), as lib/finance expects.
-  const [plan, txns] = await Promise.all([dal.planItems(cycle.id), dal.transactions(cycle.id)]);
+  const [plan, txns, wishes] = await Promise.all([dal.planItems(cycle.id), dal.transactions(cycle.id), dal.wishlist()]);
+  const wishOf = new Map(wishes.map((w) => [w.id, w]));
   const expected = runningBalance(plan);
   const vs = planVsActual([], plan, txns, accounts).items;
   const names = new Map(accounts.map((a) => [a.id, a.name]));
@@ -94,9 +95,15 @@ export default async function PlanPage({ searchParams }: PageProps<"/plan">) {
                   : p.type === "transfer"
                     ? `${names.get(p.sourceAccountId)} to ${names.get(p.destAccountId)}`
                     : `from ${names.get(p.sourceAccountId)}`;
+              const wish = p.wishlistId ? wishOf.get(p.wishlistId) : undefined;
+              const repriced =
+                wish && (wish.price !== p.amount || Number(wish.quantity) !== Number(p.quantity) || wish.discount !== p.discount);
               return {
                 input: { ...rowToInput(p), frequency: p.frequency, sortNo: p.sortNo },
-                meta: [`${TYPE_LABELS[p.type]} ${funds}`, FREQUENCY[p.frequency], p.date && formatDate(p.date)]
+                wishPrice: repriced
+                  ? { amount: wish.price, quantity: wish.quantity, discount: wish.discount, total: wish.total ?? lineTotal({ amount: wish.price, quantity: wish.quantity, discount: wish.discount }) }
+                  : undefined,
+                meta: [wish && "Wish", `${TYPE_LABELS[p.type]} ${funds}`, FREQUENCY[p.frequency], p.date && formatDate(p.date)]
                   .filter(Boolean)
                   .join(" · "),
                 budget: budgets.get(budgetId ?? "") ?? null,

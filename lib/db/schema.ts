@@ -221,6 +221,8 @@ export const planItems = pgTable(
     amount: rupiah("amount").notNull(),
     discount: rupiah("discount").notNull().default(0),
     date: date("date"),
+    // The wish this plan item came from; a record of it marks a one-off wish acquired.
+    wishlistId: uuid("wishlist_id").references((): AnyPgColumn => wishlist.id, { onDelete: "set null" }),
     total: computedTotal(sql`round(quantity * amount - discount)::bigint`),
   },
   (t) => [index("plan_items_cycle_idx").on(t.cycleId)],
@@ -250,6 +252,8 @@ export const transactions = pgTable(
     note: text("note"),
     isOpening: boolean("is_opening").notNull().default(false),
     planItemId: uuid("plan_item_id").references(() => planItems.id, { onDelete: "set null" }),
+    // The wish this record paid for, straight from Buy or a suggestion, or through its plan item.
+    wishlistId: uuid("wishlist_id").references((): AnyPgColumn => wishlist.id, { onDelete: "set null" }),
     // The money a borrow row moved; such rows are loans, kept out of spending and income totals.
     borrowId: uuid("borrow_id").references((): AnyPgColumn => borrows.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

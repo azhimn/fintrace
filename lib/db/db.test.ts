@@ -715,7 +715,7 @@ describe("M5 supporting screens", () => {
     expect((await sendDueReminders(db, send, later)).sent).toBe(1);
     const body = JSON.parse(sent[0].payload);
     expect(body).toMatchObject({ title: "fintrace", url: "/record" });
-    expect(body.body).toMatch(/^Nothing recorded for 10 days\nCount Cash/);
+    expect(body.body).toMatch(/^Nothing recorded since .+\nCount Cash/);
     // The gone device was removed, and a second run the same local day sends nothing.
     expect((await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId))).map((x) => x.endpoint)).toEqual(["https://push.example/live"]);
     expect((await sendDueReminders(db, send, later)).sent).toBe(0);
@@ -829,5 +829,69 @@ describe("borrow share links", () => {
     expect(await dal.stopSharing("Brother")).toBe(true);
     expect(await sharedBorrows(db, second.token)).toBeNull();
     expect(await sharedBorrows(db, "../../etc")).toBeNull();
+  });
+});
+
+describe("wishes linked to the plan and records", () => {
+  it("ticks a one-off wish when paid, keeps repeating ones, and skips bought wishes when copying", async () => {
+    const owner = (await seedUser(db, "wisher", "hash")).userId;
+    const dal = scopedTo(db, owner);
+    const accts = await dal.accounts();
+    const cash = accts.find((a) => a.name === "Cash")!.id;
+    const external = accts.find((a) => a.kind === "external")!.id;
+    expect(await dal.startCycle("2034-01-25", "2034-01-25", 25)).toBeNull();
+    const first = (await dal.cycleOn("2034-01-26"))!;
+    const wish = (item: string, time = "Once") => ({ id: crypto.randomUUID(), item, price: 300_000, time });
+    const keyboard = wish("Keyboard");
+    const desk = wish("Desk");
+    const gym = wish("Gym", "Monthly");
+    for (const w of [keyboard, desk, gym]) expect(await dal.saveWish(w)).toBeNull();
+    const acquired = async () => Object.fromEntries((await dal.wishlist()).map((w) => [w.item, w.acquired]));
+    const spend = (over: object) => ({ id: crypto.randomUUID(), type: "expense", sourceAccountId: cash, destAccountId: external, amount: 300_000, date: "2034-01-26", ...over });
+
+    // Planned from the wishlist, then recorded from the plan: the record links through the plan item.
+    const planned = { id: crypto.randomUUID(), item: "Keyboard", type: "expense", sourceAccountId: cash, destAccountId: external, amount: 300_000, wishlistId: keyboard.id };
+    expect(await dal.savePlanItem(first.id, planned, "add")).toEqual({ ok: true });
+    expect(await dal.savePlanItem(first.id, { ...planned, id: crypto.randomUUID(), item: "Desk", wishlistId: desk.id }, "add")).toEqual({ ok: true });
+    const paid = spend({ item: "Keyboard", planItemId: planned.id });
+    expect((await dal.addTransaction(paid)).ok).toBe(true);
+    expect((await dal.wishLinks(first.id)).paid.has(keyboard.id)).toBe(true);
+    // Bought straight from the wishlist, and a repeating one paid this cycle.
+    expect((await dal.addTransaction(spend({ item: "Gym", wishlistId: gym.id }))).ok).toBe(true);
+    expect(await acquired()).toEqual({ Keyboard: true, Desk: false, Gym: false });
+
+    // Deleting the only record puts the wish back; another user's wish can't be linked.
+    expect(await dal.deleteTransaction(paid.id)).toBe(true);
+    expect((await acquired()).Keyboard).toBe(false);
+    expect((await dal.addTransaction(spend({ item: "Keyboard", planItemId: planned.id }))).ok).toBe(true);
+    expect((await scopedTo(db, bob).addTransaction({ ...spend({ item: "Steal" }), wishlistId: keyboard.id })).ok).toBe(false);
+
+    // The next cycle's copied plan drops the bought Keyboard and keeps Desk's link.
+    expect(await dal.startCycle("2034-02-25", "2034-02-25", 25)).toBeNull();
+    const next = (await dal.cycleOn("2034-02-26"))!;
+    expect(await dal.copyPreviousPlan(next.id)).toBeNull();
+    expect((await dal.planItems(next.id)).map((p) => [p.item, p.wishlistId])).toEqual([["Desk", desk.id]]);
+  });
+});
+
+describe("plan order", () => {
+  it("saves a new order for an open cycle's whole plan only", async () => {
+    const owner = (await seedUser(db, "orderer", "hash")).userId;
+    const dal = scopedTo(db, owner);
+    const accts = await dal.accounts();
+    const cash = accts.find((a) => a.name === "Cash")!.id;
+    const external = accts.find((a) => a.kind === "external")!.id;
+    expect(await dal.startCycle("2035-01-25", "2035-01-25", 25)).toBeNull();
+    const cycle = (await dal.cycleOn("2035-01-26"))!;
+    const add = (item: string) => dal.savePlanItem(cycle.id, { id: crypto.randomUUID(), item, type: "expense", sourceAccountId: cash, destAccountId: external, amount: 1_000 }, "add");
+    for (const item of ["Rent", "Food", "Fuel"]) expect(await add(item)).toEqual({ ok: true });
+    const ids = (await dal.planItems(cycle.id)).map((p) => p.id);
+
+    expect(await dal.reorderPlan(cycle.id, [ids[2], ids[0], ids[1]])).toBeNull();
+    expect((await dal.planItems(cycle.id)).map((p) => p.item)).toEqual(["Fuel", "Rent", "Food"]);
+    // Part of the list, a repeat, or someone else's cycle is refused.
+    expect(await dal.reorderPlan(cycle.id, [ids[0], ids[1]])).toMatch(/Reload/);
+    expect(await dal.reorderPlan(cycle.id, [ids[0], ids[0], ids[1]])).toMatch(/Reload/);
+    expect(await scopedTo(db, bob).reorderPlan(cycle.id, ids)).toMatch(/doesn't exist/);
   });
 });

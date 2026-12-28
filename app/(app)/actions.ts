@@ -156,6 +156,7 @@ export const deleteEnvelope = async (id: string) => settle((await getDal()).dele
 export const saveCategory = async (id: string | null, patch: unknown) => settle((await getDal()).saveCategory(id, patch));
 export const saveSubcategory = async (id: string | null, categoryId: string, patch: unknown) =>
   settle((await getDal()).saveSubcategory(id, categoryId, patch));
+export const reorderPlan = async (cycleId: string, ids: string[]) => settle((await getDal()).reorderPlan(cycleId, ids));
 export const reorder = async (list: "accounts" | "envelopes" | "categories", ids: string[]) =>
   settle((await getDal()).reorder(list, ids));
 export const setPayDay = async (day: number) => settle((await getDal()).setPayDay(day));

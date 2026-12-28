@@ -34,7 +34,7 @@ export async function GET(request: NextRequest) {
       key: `wishlist:${w.id}`,
       item: w.item,
       from: "wishlist" as const,
-      fill: { item: w.item, type: "expense" as const, amount: w.price, quantity: w.quantity, discount: w.discount, unit: w.unit },
+      fill: { item: w.item, type: "expense" as const, amount: w.price, quantity: w.quantity, discount: w.discount, unit: w.unit, wishlistId: w.id },
     })),
   ];
   const seen = new Set<string>();

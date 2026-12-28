@@ -44,6 +44,7 @@ export const recordInput = z
     destEnvelopeId: optionalId,
     subcategoryId: optionalId,
     planItemId: optionalId,
+    wishlistId: optionalId,
     classification: z.enum(["needs", "wants"]).nullish(),
     location: optionalText(200),
     unit: optionalText(40),
@@ -70,7 +71,8 @@ export type Refs = {
   accounts: { id: string; kind: Kind }[];
   envelopes: { id: string; isSystem: boolean; isSavings: boolean }[];
   subcategories: { id: string; defaultClassification: "needs" | "wants" | null; defaultEnvelopeId: string | null }[];
-  planItems: { id: string }[];
+  planItems: { id: string; wishlistId: string | null }[];
+  wishes: { id: string }[];
 };
 
 /**
@@ -83,7 +85,8 @@ export function recordSchema(refs: Refs) {
   const envelopes = new Set(refs.envelopes.map((e) => e.id));
   const savings = new Set(refs.envelopes.filter((e) => e.isSavings).map((e) => e.id));
   const subcategories = new Map(refs.subcategories.map((s) => [s.id, s]));
-  const planItems = new Set(refs.planItems.map((p) => p.id));
+  const planItems = new Map(refs.planItems.map((p) => [p.id, p.wishlistId]));
+  const wishes = new Set(refs.wishes.map((w) => w.id));
   const unallocated = refs.envelopes.find((e) => e.isSystem)?.id ?? null;
 
   return recordInput
@@ -98,6 +101,7 @@ export function recordSchema(refs: Refs) {
       }
       if (r.subcategoryId && !subcategories.has(r.subcategoryId)) issue("subcategoryId", "Pick one of your categories");
       if (r.planItemId && !planItems.has(r.planItemId)) issue("planItemId", "That plan item isn't yours");
+      if (r.wishlistId && !wishes.has(r.wishlistId)) issue("wishlistId", "That wish isn't yours");
       if (!unallocated) issue("sourceEnvelopeId", "The Unallocated Budget is missing");
       if (source && dest) {
         const error = pairingError(r.type, source.kind, dest.kind);
@@ -116,6 +120,8 @@ export function recordSchema(refs: Refs) {
         sourceEnvelopeId: r.sourceEnvelopeId ?? fallback,
         destEnvelopeId: r.destEnvelopeId ?? fallback,
         classification: r.classification ?? sub?.defaultClassification ?? null,
+        // Recording a planned wish links the record to the wish too.
+        wishlistId: r.wishlistId ?? (r.planItemId ? planItems.get(r.planItemId) : null) ?? null,
       };
     })
     .refine(
@@ -155,6 +161,7 @@ export function rowToInput(t: {
   note?: string | null;
   tags?: string[];
   planItemId?: string | null;
+  wishlistId?: string | null;
 }) {
   return {
     id: t.id,
@@ -175,5 +182,6 @@ export function rowToInput(t: {
     note: t.note ?? null,
     tags: t.tags ?? [],
     planItemId: t.planItemId ?? null,
+    wishlistId: t.wishlistId ?? null,
   };
 }

@@ -29,7 +29,7 @@ const CATEGORY_KINDS = { expense: "Expense", income: "Income", saving: "Saving" 
 const sr = "sr-only";
 
 /** The ids with `id` swapped with its neighbour, or null at an edge. Only rows passing `same` count as neighbours. */
-function moved<T extends { id: string }>(rows: T[], id: string, step: -1 | 1, same: (a: T) => boolean = () => true) {
+export function moved<T extends { id: string }>(rows: T[], id: string, step: -1 | 1, same: (a: T) => boolean = () => true) {
   const ids = rows.map((r) => r.id);
   const at = ids.indexOf(id);
   let to = at + step;
@@ -39,7 +39,7 @@ function moved<T extends { id: string }>(rows: T[], id: string, step: -1 | 1, sa
   return ids;
 }
 
-function Order({ name, up, down, run }: { name: string; up: string[] | null; down: string[] | null; run: (ids: string[]) => void }) {
+export function Order({ name, up, down, run }: { name: string; up: string[] | null; down: string[] | null; run: (ids: string[]) => void }) {
   const button =
     "flex size-11 shrink-0 items-center justify-center rounded-button text-quiet-control transition-colors enabled:cursor-pointer hover:bg-accent hover:text-foreground disabled:opacity-30 disabled:hover:bg-transparent";
   return (

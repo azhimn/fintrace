@@ -16,6 +16,7 @@ const refs: Refs = {
   ],
   subcategories: [{ id: coffee, defaultClassification: "wants", defaultEnvelopeId: meal }],
   planItems: [],
+  wishes: [],
 };
 const base = { id: id(99), item: "Kopi", type: "expense", sourceAccountId: cash, destAccountId: external, amount: 18_000, date: "2026-11-07" };
 const parse = (over: object) => recordSchema(refs).safeParse({ ...base, ...over });

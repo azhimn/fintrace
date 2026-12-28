@@ -191,7 +191,7 @@ export function scopedTo(db: Db, userId: string) {
 
   /** Validates a Quick Record entry against this user's rows and fills section 3 defaults. */
   async function check(input: unknown, cycleId: string | null) {
-    const [accts, envs, subs, plan] = await Promise.all([
+    const [accts, envs, subs, plan, wishes] = await Promise.all([
       db.select({ id: accounts.id, kind: accounts.kind }).from(accounts).where(eq(accounts.userId, userId)),
       db.select({ id: envelopes.id, isSystem: envelopes.isSystem, isSavings: envelopes.isSavings }).from(envelopes).where(eq(envelopes.userId, userId)),
       db
@@ -204,12 +204,26 @@ export function scopedTo(db: Db, userId: string) {
         .where(inArray(subcategories.categoryId, ownedCategories)),
       cycleId
         ? db
-            .select({ id: planItems.id })
+            .select({ id: planItems.id, wishlistId: planItems.wishlistId })
             .from(planItems)
             .where(and(eq(planItems.cycleId, cycleId), inArray(planItems.cycleId, ownedCycles)))
         : [],
+      db.select({ id: wishlist.id }).from(wishlist).where(eq(wishlist.userId, userId)),
     ]);
-    return recordSchema({ accounts: accts, envelopes: envs, subcategories: subs, planItems: plan }).safeParse(input);
+    return recordSchema({ accounts: accts, envelopes: envs, subcategories: subs, planItems: plan, wishes }).safeParse(input);
+  }
+
+  /**
+   * A one-off wish is acquired while a record pays for it: recording it ticks the wish, and deleting
+   * or relinking its last record puts it back. Repeating wishes stay on the list.
+   */
+  async function syncWishes(ids: (string | null | undefined)[]) {
+    const wishIds = [...new Set(ids.filter((id): id is string => !!id))];
+    if (!wishIds.length) return;
+    await db
+      .update(wishlist)
+      .set({ acquired: sql`exists (select 1 from ${transactions} where ${transactions.wishlistId} = ${wishlist.id})` })
+      .where(and(inArray(wishlist.id, wishIds), eq(wishlist.userId, userId), eq(wishlist.time, "Once")));
   }
 
   const isId = (id: unknown): id is string => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id);
@@ -219,7 +233,7 @@ export function scopedTo(db: Db, userId: string) {
     isId(id)
       ? (
           await db
-            .select({ id: transactions.id, status: cycles.status })
+            .select({ id: transactions.id, status: cycles.status, wishlistId: transactions.wishlistId })
             .from(transactions)
             .innerJoin(cycles, eq(cycles.id, transactions.cycleId))
             .where(
@@ -311,7 +325,13 @@ export function scopedTo(db: Db, userId: string) {
 
   /** Appends `from`'s plan items to `to`, moving dated items by the gap between the two starts. */
   async function copyPlan(tx: Tx, from: { id: string; startDate: string }, to: { id: string; startDate: string }) {
-    const items = await tx.select().from(planItems).where(eq(planItems.cycleId, from.id)).orderBy(asc(planItems.sortNo));
+    const acquired = new Set(
+      (await tx.select({ id: wishlist.id }).from(wishlist).where(and(eq(wishlist.userId, userId), eq(wishlist.acquired, true)))).map((w) => w.id),
+    );
+    // A wish already bought isn't planned again.
+    const items = (await tx.select().from(planItems).where(eq(planItems.cycleId, from.id)).orderBy(asc(planItems.sortNo))).filter(
+      (item) => !item.wishlistId || !acquired.has(item.wishlistId),
+    );
     if (!items.length) return 0;
     const [{ last }] = await tx.select({ last: max(planItems.sortNo) }).from(planItems).where(eq(planItems.cycleId, to.id));
     const shift = daysBetween(from.startDate, to.startDate);
@@ -442,6 +462,7 @@ export function scopedTo(db: Db, userId: string) {
         .insert(transactions)
         .values({ ...parsed.data, cycleId: cycle.id })
         .onConflictDoNothing({ target: transactions.id });
+      await syncWishes([parsed.data.wishlistId]);
       return { ok: true as const };
     },
 
@@ -463,6 +484,7 @@ export function scopedTo(db: Db, userId: string) {
         rows.push({ ...parsed.data, cycleId: cycle.id });
       }
       await db.transaction((tx) => tx.insert(transactions).values(rows).onConflictDoNothing({ target: transactions.id }));
+      await syncWishes(rows.map((r) => r.wishlistId));
       return { ok: true as const };
     },
 
@@ -481,6 +503,7 @@ export function scopedTo(db: Db, userId: string) {
         .update(transactions)
         .set({ ...parsed.data, cycleId: cycle.id })
         .where(and(eq(transactions.id, existing.id), ownTransactions));
+      await syncWishes([existing.wishlistId, parsed.data.wishlistId]);
       return { ok: true as const };
     },
 
@@ -489,6 +512,7 @@ export function scopedTo(db: Db, userId: string) {
       const existing = await ownRow(id);
       if (!existing || existing.status === "closed") return false;
       await db.delete(transactions).where(and(eq(transactions.id, existing.id), ownTransactions));
+      await syncWishes([existing.wishlistId]);
       return true;
     },
 
@@ -598,6 +622,7 @@ export function scopedTo(db: Db, userId: string) {
         type: r.type,
         unit: r.unit,
         frequency: extra.data.frequency,
+        wishlistId: r.wishlistId,
         quantity: r.quantity,
         amount: r.amount,
         discount: r.discount,
@@ -634,6 +659,20 @@ export function scopedTo(db: Db, userId: string) {
         .where(and(eq(planItems.id, id), inArray(planItems.cycleId, openCycles)))
         .returning();
       return row ?? null;
+    },
+
+    /** Puts an open cycle's plan in the order of `ids`, which must be exactly its items. Funds after follows this order. */
+    reorderPlan: async (cycleId: string, ids: unknown) => {
+      const cycle = await ownCycle(cycleId);
+      if (!cycle) return "That cycle doesn't exist";
+      if (cycle.status === "closed") return "This cycle is closed";
+      const own = new Set((await db.select({ id: planItems.id }).from(planItems).where(eq(planItems.cycleId, cycle.id))).map((r) => r.id));
+      if (!Array.isArray(ids) || ids.length !== own.size || new Set(ids).size !== ids.length || !ids.every((id) => own.has(id)))
+        return "The plan changed. Reload and try again.";
+      await db.transaction(async (tx) => {
+        for (const [i, id] of (ids as string[]).entries()) await tx.update(planItems).set({ sortNo: i }).where(eq(planItems.id, id));
+      });
+      return null;
     },
 
     /** Appends the plan of the cycle before `cycleId`, dates moved by the gap between the two starts. */
@@ -936,6 +975,22 @@ export function scopedTo(db: Db, userId: string) {
         .from(wishlist)
         .where(eq(wishlist.userId, userId))
         .orderBy(asc(wishlist.priority), asc(wishlist.relativePriority), asc(wishlist.item)),
+
+    /** Which wishes `cycleId` plans (wish → plan item) and which it has records paying for. */
+    wishLinks: async (cycleId: string) => {
+      if (!isId(cycleId)) return { planned: new Map<string, string>(), paid: new Set<string>() };
+      const [plan, paid] = await Promise.all([
+        db
+          .select({ id: planItems.id, wishlistId: planItems.wishlistId })
+          .from(planItems)
+          .where(and(eq(planItems.cycleId, cycleId), inArray(planItems.cycleId, ownedCycles), isNotNull(planItems.wishlistId))),
+        db
+          .selectDistinct({ wishlistId: transactions.wishlistId })
+          .from(transactions)
+          .where(and(eq(transactions.cycleId, cycleId), ownTransactions, isNotNull(transactions.wishlistId))),
+      ]);
+      return { planned: new Map(plan.map((p) => [p.wishlistId!, p.id])), paid: new Set(paid.map((p) => p.wishlistId!)) };
+    },
 
     /** Adds a wishlist item, or edits it when the id is already one of this user's. */
     saveWish: async (input: unknown) => {
