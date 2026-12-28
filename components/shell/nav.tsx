@@ -339,6 +339,8 @@ export function MenuButton() {
 function ownsSwipe(target: EventTarget | null) {
   for (let el = target instanceof Element ? target : null; el && el !== document.body; el = el.parentElement) {
     if (el.matches("input, textarea, select")) return true;
+    // touch-action: none marks something that handles its own drags, like a reorder grip.
+    if (getComputedStyle(el).touchAction === "none") return true;
     const x = getComputedStyle(el).overflowX;
     if ((x === "auto" || x === "scroll") && el.scrollWidth > el.clientWidth) return true;
   }
