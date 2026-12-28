@@ -76,8 +76,7 @@ export default async function PlanPage({ searchParams }: PageProps<"/plan">) {
       </Band>
 
       <main className="mx-auto max-w-5xl px-5 lg:px-8">
-        <Section title="Plan items">
-          <PlanTable
+        <PlanTable
             cycle={{
               id: cycle.id,
               startDate: cycle.startDate,
@@ -115,7 +114,6 @@ export default async function PlanPage({ searchParams }: PageProps<"/plan">) {
               };
             })}
           />
-        </Section>
       </main>
     </>
   );
