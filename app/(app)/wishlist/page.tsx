@@ -2,12 +2,18 @@ import type { Metadata } from "next";
 import { AddressWindow, Band } from "@/components/shell/band";
 import { Money } from "@/components/shell/bits";
 import { Wishlist } from "@/components/wishlist/wishlist";
+import { today } from "@/lib/calendar";
 import { getDal } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Wishlist" };
 
 export default async function WishlistPage() {
-  const items = await (await getDal()).wishlist();
+  const dal = await getDal();
+  const [items, cycles] = await Promise.all([dal.wishlist(), dal.cycles()]);
+  // Plan into the open cycle holding today, else the latest open one.
+  const date = today();
+  const openCycles = cycles.filter((c) => c.status === "open");
+  const cycle = openCycles.find((c) => c.startDate <= date && c.endDate >= date) ?? openCycles[0];
   const open = items.filter((w) => !w.acquired);
   const top = open[0];
 
@@ -37,7 +43,7 @@ export default async function WishlistPage() {
       </Band>
 
       <main className="mx-auto max-w-5xl px-5 lg:px-8">
-        <Wishlist items={items} />
+        <Wishlist items={items} plan={cycle ? { cycleId: cycle.id, cycleStart: cycle.startDate } : null} />
       </main>
     </>
   );
