@@ -2,6 +2,7 @@
 
 import { DotsThreeIcon, ListPlusIcon } from "@phosphor-icons/react";
 import { Menu } from "@base-ui/react/menu";
+import { DragDropProvider } from "@dnd-kit/react";
 import { useState } from "react";
 import { copyPreviousPlan, deletePlanItem, reorderPlan, savePlanItem } from "@/app/(app)/actions";
 import type { PlanInput } from "@/components/record/record-form";
@@ -9,7 +10,8 @@ import { menuPopup } from "@/components/shell/action";
 import { useRecord } from "@/components/record/record-provider";
 import { toasts } from "@/components/record/toast";
 import { moved, movedToEnd, Order } from "@/components/settings/lists";
-import { Empty } from "@/components/shell/bits";
+import { Empty, Section } from "@/components/shell/bits";
+import { SortableRow, useDragOrder } from "@/components/shell/sortable";
 import { Labelled, type Look, TypeBadge } from "@/components/transactions/transaction-list";
 import { Button } from "@/components/ui/button";
 import { formatDate, formatMoney } from "@/lib/format";
@@ -75,13 +77,17 @@ export function PlanTable({ rows, cycle, recordDate }: { rows: PlanRow[]; cycle:
   async function order(next: string[], done?: string) {
     setBusy(true);
     try {
-      const error = await reorderPlan(cycle.id, next);
+      const error = await reorderPlan(cycle.id, next).catch(() => "You're offline. Try again once you're back online.");
       if (error || done) toasts.add({ title: error ?? done!, timeout: 4000 });
+      return !error;
     } finally {
       setBusy(false);
     }
   }
   const all = ids.map((id) => ({ id }));
+  const drag = useDragOrder(ids, (next) => order(next));
+  const byId = new Map(rows.map((r) => [r.input.id, r]));
+  const shownRows = arranging ? drag.order.map((id) => byId.get(id)!) : rows;
   /** ⤒ ↑ ↓ ⤓ for one row while arranging; each tap saves and Funds after follows. */
   const arrange = (row: PlanRow) => (
     <Order
@@ -143,6 +149,7 @@ export function PlanTable({ rows, cycle, recordDate }: { rows: PlanRow[]; cycle:
 
   if (rows.length === 0) {
     return (
+      <Section title="Plan items">
       <div className="flex flex-col gap-3">
         <Empty>
           {cycle.closed
@@ -151,6 +158,7 @@ export function PlanTable({ rows, cycle, recordDate }: { rows: PlanRow[]; cycle:
         </Empty>
         {tools}
       </div>
+      </Section>
     );
   }
 
@@ -166,36 +174,45 @@ export function PlanTable({ rows, cycle, recordDate }: { rows: PlanRow[]; cycle:
     };
   };
 
+  // Beside the title, like Arrange on the Overview.
+  const toggle = !cycle.closed && rows.length > 1 && (
+    <button
+      type="button"
+      aria-pressed={arranging}
+      onClick={() => setArranging((a) => !a)}
+      className={cn("-my-2 h-9 rounded-button px-3 text-sm hover:bg-accent", arranging ? "bg-foreground text-window hover:bg-foreground" : "text-muted-foreground")}
+    >
+      {arranging ? "Done" : "Arrange"}
+    </button>
+  );
+
   return (
+    <Section title="Plan items" action={toggle}>
     <div className="flex flex-col gap-3">
-      {!cycle.closed && rows.length > 1 && (
-        <div className="-mt-1 -mb-1 flex justify-end">
-          <button
-            type="button"
-            aria-pressed={arranging}
-            onClick={() => setArranging((a) => !a)}
-            className={cn("h-9 rounded-button px-3 text-sm hover:bg-accent", arranging ? "bg-foreground text-window hover:bg-foreground" : "text-muted-foreground")}
-          >
-            {arranging ? "Done" : "Arrange"}
-          </button>
-        </div>
-      )}
       <ul className={cn("overflow-hidden rounded-panel bg-panel lg:hidden", busy && "opacity-70")}>
-        {arranging &&
-          rows.map((row) => (
-            <li key={row.input.id} className="flex items-center gap-2 border-t border-divider py-2 pr-1 pl-4 first:border-t-0">
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[0.9375rem]">{row.input.item}</span>
-                <span className="mt-px block truncate text-xs text-muted-foreground">
-                  {[row.input.date && formatDate(row.input.date), formatMoney(row.planned)].filter(Boolean).join(" · ")}
-                </span>
-                <span className="mt-px block text-xs text-muted-foreground">
-                  Funds after <Figure value={row.expected} muted />
-                </span>
-              </span>
-              {arrange(row)}
-            </li>
-          ))}
+        {arranging && (
+          <DragDropProvider {...drag.events}>
+            {shownRows.map((row, index) => (
+              <SortableRow key={row.input.id} id={row.input.id} index={index} name={row.input.item}>
+                {({ ref, handle, dragging }) => (
+                  <li ref={ref} className={cn("flex items-center gap-1 border-t border-divider py-2 pr-1 pl-1 first:border-t-0", dragging && "relative z-10 bg-panel shadow-lg")}>
+                    {handle}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[0.9375rem]">{row.input.item}</span>
+                      <span className="mt-px block truncate text-xs text-muted-foreground">
+                        {[row.input.date && formatDate(row.input.date), formatMoney(row.planned)].filter(Boolean).join(" · ")}
+                      </span>
+                      <span className="mt-px block text-xs text-muted-foreground">
+                        Funds after <Figure value={row.expected} muted />
+                      </span>
+                    </span>
+                    {arrange(row)}
+                  </li>
+                )}
+              </SortableRow>
+            ))}
+          </DragDropProvider>
+        )}
         {!arranging && rows.map((row) => (
           <li key={row.input.id} className="flex items-center border-t border-divider first:border-t-0">
             <button
@@ -253,11 +270,15 @@ export function PlanTable({ rows, cycle, recordDate }: { rows: PlanRow[]; cycle:
               <th scope="col" className={arranging ? "w-44" : "w-14"}><span className="sr-only">{arranging ? "Order" : "Actions"}</span></th>
             </tr>
           </thead>
+          <DragDropProvider {...drag.events}>
           <tbody>
-            {rows.map((row) => (
-              <tr key={row.input.id} className="border-t border-divider">
-                <td className="max-w-72 py-2.5 pl-4">
+            {shownRows.map((row, index) => (
+              <SortableRow key={row.input.id} id={row.input.id} index={index} name={row.input.item}>
+                {({ ref, handle, dragging }) => (
+              <tr ref={ref} className={cn("border-t border-divider", dragging && "relative z-10 bg-panel shadow-lg")}>
+                                    <td className={cn("py-2.5", arranging ? "pl-1" : "pl-4")}>
                   <span className="flex items-center gap-3">
+                    {arranging && <span className="-mr-2">{handle}</span>}
                     <TypeBadge type={row.input.type} />
                     <span className="min-w-0">
                       <span className="block truncate">{row.input.item}</span>
@@ -285,12 +306,16 @@ export function PlanTable({ rows, cycle, recordDate }: { rows: PlanRow[]; cycle:
                   {arranging ? arrange(row) : <RowMenu row={row} closed={cycle.closed} actions={actions} move={moves(row)} />}
                 </td>
               </tr>
+                )}
+              </SortableRow>
             ))}
           </tbody>
+          </DragDropProvider>
         </table>
       </div>
       {tools}
     </div>
+    </Section>
   );
 }
 
