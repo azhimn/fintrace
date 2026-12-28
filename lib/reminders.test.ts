@@ -10,8 +10,12 @@ describe("reminders", () => {
   });
 
   it("flags days without records at the user's threshold", () => {
-    expect(reminders({ ...base, lastRecord: "2026-12-25" })).toEqual([{ kind: "record", text: "Nothing recorded for 2 days", href: "/record" }]);
-    expect(reminders({ ...base, lastRecord: "2026-12-25", noRecordDays: 3 })).toEqual([]);
+    // Recorded on the 24th: the 25th and 26th went by with nothing, so 2 days is due on the 27th.
+    expect(reminders({ ...base, lastRecord: "2026-12-24" })).toEqual([{ kind: "record", text: "Nothing recorded since Thu, Dec 24", href: "/record" }]);
+    expect(reminders({ ...base, lastRecord: "2026-12-24", noRecordDays: 3 })).toEqual([]);
+    // Recorded yesterday (even late at night): with 1 day, today's reminder stays quiet.
+    expect(reminders({ ...base, noRecordDays: 1, lastRecord: "2026-12-26" })).toEqual([]);
+    expect(reminders({ ...base, noRecordDays: 1, lastRecord: "2026-12-25" })).toHaveLength(1);
     expect(reminders({ ...base, lastRecord: null })).toEqual([]);
   });
 
@@ -19,14 +23,17 @@ describe("reminders", () => {
     const funds = [
       { name: "Jago", lastCounted: "2026-12-20" },
       { name: "Cash", lastCounted: null },
-      { name: "Dana", lastCounted: "2026-12-26" },
+      { name: "Dana", lastCounted: "2026-12-19" },
       { name: "Mandiri", lastCounted: "2026-11-01" },
       { name: "Gopay", lastCounted: null },
     ];
     expect(reminders({ ...base, funds })).toEqual([
-      { kind: "count", text: "Count Jago, Cash and 2 more: not counted in 7 days", href: "/reconcile" },
+      { kind: "count", text: "Count Cash, Dana and 2 more: not counted for 7 days", href: "/reconcile" },
     ]);
-    expect(reminders({ ...base, funds: funds.slice(0, 2) })[0].text).toBe("Count Jago and Cash: not counted in 7 days");
+    expect(reminders({ ...base, funds: funds.slice(0, 2) })[0].text).toBe("Count Cash: not counted for 7 days");
+    // Counted 2 days ago with a 2-day setting: one whole day has passed, so not yet.
+    expect(reminders({ ...base, countDays: 2, funds: [{ name: "Jago", lastCounted: "2026-12-25" }] })).toEqual([]);
+    expect(reminders({ ...base, countDays: 2, funds: [{ name: "Jago", lastCounted: "2026-12-24" }] })).toHaveLength(1);
   });
 
   it("flags a goal past its date only while money is still missing", () => {

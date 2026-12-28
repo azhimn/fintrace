@@ -1,6 +1,7 @@
 "use client";
 
 import { CaretDownIcon, CheckCircleIcon, PlusCircleIcon, ShoppingBagIcon } from "@phosphor-icons/react";
+import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import { deleteWish, saveWish, setAcquired } from "@/app/(app)/actions";
 import { useRecord } from "@/components/record/record-provider";
@@ -72,10 +73,17 @@ const fromWish = (w: Wish): Form => ({
   reason: w.reason ?? "",
 });
 
-type Plan = { cycleId: string; cycleStart: string } | null;
+type Plan = { cycleId: string; cycleStart: string; name: string } | null;
+/** What the open cycle knows about each wish: its plan item, and whether a record paid for it. */
+type Links = { planned: Record<string, string>; paid: string[] };
 
 /** The wishlist, sorted by priority then relative priority, with the add and edit form beside it. */
-export function Wishlist({ items, plan }: { items: Wish[]; /** The open cycle a wish can be planned into. */ plan: Plan }) {
+export function Wishlist({
+  items,
+  plan,
+  planned,
+  paid,
+}: { items: Wish[]; /** The open cycle a wish can be planned into. */ plan: Plan } & Links) {
   const [form, setForm] = useState<Form>(blank);
   const [editing, setEditing] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
@@ -99,7 +107,7 @@ export function Wishlist({ items, plan }: { items: Wish[]; /** The open cycle a 
           ) : (
             <ul className="rounded-panel bg-panel">
               {open.map((w) => (
-                <WishRow key={w.id} wish={w} plan={plan} onEdit={() => edit(w)} />
+                <WishRow key={w.id} wish={w} plan={plan} planItemId={planned[w.id] ?? null} paid={paid.includes(w.id)} onEdit={() => edit(w)} />
               ))}
             </ul>
           )}
@@ -108,7 +116,7 @@ export function Wishlist({ items, plan }: { items: Wish[]; /** The open cycle a 
           <Section title={`Acquired · ${acquired.length}`}>
             <ul className="rounded-panel bg-panel">
               {acquired.map((w) => (
-                <WishRow key={w.id} wish={w} plan={null} onEdit={() => edit(w)} />
+                <WishRow key={w.id} wish={w} plan={null} planItemId={null} paid={false} onEdit={() => edit(w)} />
               ))}
             </ul>
           </Section>
@@ -131,12 +139,29 @@ export function Wishlist({ items, plan }: { items: Wish[]; /** The open cycle a 
   );
 }
 
-function WishRow({ wish, plan, onEdit }: { wish: Wish; plan: Plan; onEdit: () => void }) {
+function WishRow({
+  wish,
+  plan,
+  planItemId,
+  paid,
+  onEdit,
+}: {
+  wish: Wish;
+  plan: Plan;
+  /** Its plan item in the open cycle, if planned. */
+  planItemId: string | null;
+  /** A repeating wish already paid this cycle. */
+  paid: boolean;
+  onEdit: () => void;
+}) {
   const { open } = useRecord();
+  const router = useRouter();
   const { run, pending, alert } = useAction();
   const total = wish.total ?? lineTotal({ quantity: wish.quantity, amount: wish.price, discount: wish.discount });
   const meta = [
     `Priority ${wish.priority}`,
+    planItemId && plan ? `In plan · ${plan.name}` : null,
+    paid && wish.time !== "Once" ? "Paid this cycle" : null,
     wish.category,
     wish.time !== "Once" ? wish.time : null,
     Number(wish.quantity) !== 1 ? `${formatQuantity(wish.quantity)} ${wish.unit ?? "×"} at ${formatMoney(wish.price)}` : null,
@@ -165,6 +190,9 @@ function WishRow({ wish, plan, onEdit }: { wish: Wish; plan: Plan; onEdit: () =>
                   quantity: wish.quantity,
                   discount: wish.discount,
                   unit: wish.unit,
+                  // Linked, so recording it ticks the wish off; through its plan item when planned.
+                  wishlistId: wish.id,
+                  planItemId,
                 },
               })
             }
@@ -190,7 +218,9 @@ function WishRow({ wish, plan, onEdit }: { wish: Wish; plan: Plan; onEdit: () =>
           <RowMenu
             label={`Actions for ${wish.item}`}
             actions={[
-              ...(plan
+              ...(plan && planItemId
+                ? [{ label: "Open in plan", onClick: () => router.push("/plan") }]
+                : plan
                 ? [
                     {
                       label: "Add to plan",
@@ -206,6 +236,7 @@ function WishRow({ wish, plan, onEdit }: { wish: Wish; plan: Plan; onEdit: () =>
                             discount: wish.discount,
                             unit: wish.unit,
                             classification: "wants",
+                            wishlistId: wish.id,
                             frequency: wish.time === "Monthly" ? "monthly" : wish.time === "Quarterly" ? "quarterly" : "once",
                           },
                         }),

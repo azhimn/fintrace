@@ -1,7 +1,7 @@
 // What fintrace should remind a user about today. Pure: the Overview banner and the hourly push
 // both call it with facts read from the database, in the user's own local dates.
 import { daysBetween } from "./calendar";
-import { formatMoney } from "./format";
+import { formatDate, formatMoney } from "./format";
 
 export type ReminderFacts = {
   /** The user's local date today. */
@@ -21,14 +21,15 @@ export type Reminder = { kind: "record" | "count" | "goal"; text: string; href: 
 const days = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
 const list = (names: string[]) => (names.length <= 2 ? names.join(" and ") : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`);
 
+// Today isn't over, so only whole days count: "1 day" fires after a full day with nothing, not the day after the last one.
+const missed = (last: string, today: string) => daysBetween(last, today) - 1;
+
 export function reminders(f: ReminderFacts): Reminder[] {
   const out: Reminder[] = [];
-  if (f.lastRecord) {
-    const since = daysBetween(f.lastRecord, f.today);
-    if (since >= f.noRecordDays) out.push({ kind: "record", text: `Nothing recorded for ${days(since)}`, href: "/record" });
-  }
-  const due = f.funds.filter((x) => !x.lastCounted || daysBetween(x.lastCounted, f.today) >= f.countDays).map((x) => x.name);
-  if (due.length) out.push({ kind: "count", text: `Count ${list(due)}: not counted in ${days(f.countDays)}`, href: "/reconcile" });
+  if (f.lastRecord && missed(f.lastRecord, f.today) >= f.noRecordDays)
+    out.push({ kind: "record", text: `Nothing recorded since ${formatDate(f.lastRecord)}`, href: "/record" });
+  const due = f.funds.filter((x) => !x.lastCounted || missed(x.lastCounted, f.today) >= f.countDays).map((x) => x.name);
+  if (due.length) out.push({ kind: "count", text: `Count ${list(due)}: not counted for ${days(f.countDays)}`, href: "/reconcile" });
   for (const g of f.goals) {
     if (g.goalDate < f.today && g.held < g.goal)
       out.push({ kind: "goal", text: `${g.name} is past its goal date with ${formatMoney(g.goal - g.held)} to go`, href: "/budgets" });

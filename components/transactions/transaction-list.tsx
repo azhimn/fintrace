@@ -72,13 +72,15 @@ export function TransactionList({ rows }: { rows: TransactionRow[] }) {
 
   const actions = {
     edit: (row: TransactionRow) => open({ initial: row.input, mode: "edit" }),
-    duplicate: (row: TransactionRow) => open({ initial: { ...row.input, id: crypto.randomUUID(), date: today(), planItemId: null } }),
+    duplicate: (row: TransactionRow) => open({ initial: { ...row.input, id: crypto.randomUUID(), date: today(), planItemId: null, wishlistId: null } }),
     async remove(row: TransactionRow) {
       const removed = await deleteRecord(row.input.id);
       if (!removed) return toasts.add({ title: "Couldn't delete that", description: "Its cycle may be closed.", timeout: 5000 });
       const id = toasts.add({
         title: `Deleted ${row.input.item}`,
-        timeout: 6000,
+        // A one-off wish this record paid for goes back on the list, even if it was also ticked by hand.
+        description: row.input.wishlistId ? "Its wish is back on your Wishlist. Tick it again there if you already have it." : undefined,
+        timeout: row.input.wishlistId ? 9000 : 6000,
         actionProps: {
           children: "Undo",
           async onClick() {

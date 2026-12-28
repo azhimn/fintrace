@@ -3,7 +3,7 @@
 import { DotsThreeIcon, ListPlusIcon } from "@phosphor-icons/react";
 import { Menu } from "@base-ui/react/menu";
 import { useState } from "react";
-import { copyPreviousPlan, deletePlanItem, savePlanItem } from "@/app/(app)/actions";
+import { copyPreviousPlan, deletePlanItem, reorderPlan, savePlanItem } from "@/app/(app)/actions";
 import type { PlanInput } from "@/components/record/record-form";
 import { menuPopup } from "@/components/shell/action";
 import { useRecord } from "@/components/record/record-provider";
@@ -24,6 +24,8 @@ export type PlanRow = {
   variance: number;
   expected: number;
   spends: boolean;
+  /** The wish's price now, when it no longer matches this plan item. */
+  wishPrice?: { amount: number; quantity: string; discount: number; total: number };
 };
 
 type Cycle = { id: string; startDate: string; endDate: string; closed: boolean; hasPrevious: boolean };
@@ -42,6 +44,12 @@ export function PlanTable({ rows, cycle, recordDate }: { rows: PlanRow[]; cycle:
     record: (row: PlanRow) =>
       open({ initial: { ...row.input, id: crypto.randomUUID(), date: recordDate, planItemId: row.input.id, frequency: undefined } }),
     edit: (row: PlanRow) => open({ initial: row.input, mode: "edit", plan }),
+    async reprice(row: PlanRow) {
+      if (!row.wishPrice) return;
+      const { amount, quantity, discount } = row.wishPrice;
+      const result = await savePlanItem(cycle.id, { ...row.input, amount, quantity, discount }, "edit");
+      toasts.add({ title: result.ok ? `${row.input.item} now uses the wish's price` : "Couldn't update that", timeout: 4000 });
+    },
     async remove(row: PlanRow) {
       const removed = await deletePlanItem(row.input.id);
       if (!removed) return toasts.add({ title: "Couldn't delete that", description: "The cycle may be closed.", timeout: 5000 });
@@ -60,6 +68,24 @@ export function PlanTable({ rows, cycle, recordDate }: { rows: PlanRow[]; cycle:
     },
   };
 
+  const ids = rows.map((r) => r.input.id);
+  async function order(next: string[], done?: string) {
+    const error = await reorderPlan(cycle.id, next);
+    if (error || done) toasts.add({ title: error ?? done!, timeout: 4000 });
+  }
+  const move = (row: PlanRow, step: -1 | 1) => {
+    const at = ids.indexOf(row.input.id);
+    const next = [...ids];
+    [next[at], next[at + step]] = [next[at + step], next[at]];
+    return order(next);
+  };
+  // Dated items by date, undated ones last; ties keep their current order.
+  const byDate = [...rows]
+    .map((r, i) => ({ id: r.input.id, date: r.input.date ?? "9999-12-31", i }))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.i - b.i)
+    .map((r) => r.id);
+  const sorted = byDate.every((id, i) => id === ids[i]);
+
   async function copy() {
     setCopying(true);
     try {
@@ -76,6 +102,17 @@ export function PlanTable({ rows, cycle, recordDate }: { rows: PlanRow[]; cycle:
         <ListPlusIcon weight="fill" aria-hidden className="size-5" />
         <span>Add item</span>
       </Button>
+      {rows.length > 1 && (
+        <Button
+          size="lg"
+          variant="outline"
+          disabled={sorted}
+          onClick={() => order(byDate, "Sorted by date. Funds after follows it")}
+          className="h-11 text-[0.9375rem]"
+        >
+          {sorted ? "In date order" : "Sort by date"}
+        </Button>
+      )}
       {cycle.hasPrevious && (
         <Button size="lg" variant="outline" disabled={copying} onClick={copy} className="h-11 text-[0.9375rem]">
           Copy from previous cycle
@@ -97,6 +134,11 @@ export function PlanTable({ rows, cycle, recordDate }: { rows: PlanRow[]; cycle:
     );
   }
 
+  const moves = (row: PlanRow) => {
+    const at = ids.indexOf(row.input.id);
+    return { up: at > 0 ? () => move(row, -1) : null, down: at < ids.length - 1 ? () => move(row, 1) : null };
+  };
+
   return (
     <div className="flex flex-col gap-3">
       <ul className="overflow-hidden rounded-panel bg-panel lg:hidden">
@@ -115,6 +157,9 @@ export function PlanTable({ rows, cycle, recordDate }: { rows: PlanRow[]; cycle:
                 <span className="min-w-0">
                   <span className="block truncate text-[0.9375rem]">{row.input.item}</span>
                   <span className="mt-px block truncate text-xs text-muted-foreground">{row.meta}</span>
+                  {row.wishPrice && (
+                    <span className="mt-px block truncate text-xs text-destructive">Wish is now {formatMoney(row.wishPrice.total)}. Update it from ⋯</span>
+                  )}
                   {row.spends && (
                     <span className={cn("mt-px block text-xs", row.variance < 0 ? "text-destructive" : "text-muted-foreground")}>
                       {formatMoney(row.actual)} of {formatMoney(row.planned)} used
@@ -131,7 +176,7 @@ export function PlanTable({ rows, cycle, recordDate }: { rows: PlanRow[]; cycle:
                 </span>
               </span>
             </button>
-            <RowMenu row={row} closed={cycle.closed} actions={actions} />
+            <RowMenu row={row} closed={cycle.closed} actions={actions} move={moves(row)} />
           </li>
         ))}
       </ul>
@@ -158,6 +203,9 @@ export function PlanTable({ rows, cycle, recordDate }: { rows: PlanRow[]; cycle:
                     <span className="min-w-0">
                       <span className="block truncate">{row.input.item}</span>
                       <span className="block truncate text-xs text-muted-foreground">{row.meta}</span>
+                      {row.wishPrice && (
+                        <span className="mt-px block truncate text-xs text-destructive">Wish is now {formatMoney(row.wishPrice.total)}. Update it from ⋯</span>
+                      )}
                     </span>
                   </span>
                 </td>
@@ -173,7 +221,7 @@ export function PlanTable({ rows, cycle, recordDate }: { rows: PlanRow[]; cycle:
                   <Figure value={row.expected} />
                 </td>
                 <td className="pr-1">
-                  <RowMenu row={row} closed={cycle.closed} actions={actions} />
+                  <RowMenu row={row} closed={cycle.closed} actions={actions} move={moves(row)} />
                 </td>
               </tr>
             ))}
@@ -185,9 +233,11 @@ export function PlanTable({ rows, cycle, recordDate }: { rows: PlanRow[]; cycle:
   );
 }
 
-type Actions = Record<"record" | "edit" | "remove", (row: PlanRow) => unknown>;
+type Actions = Record<"record" | "edit" | "remove" | "reprice", (row: PlanRow) => unknown>;
 
-function RowMenu({ row, closed, actions }: { row: PlanRow; closed: boolean; actions: Actions }) {
+type Move = { up: (() => unknown) | null; down: (() => unknown) | null };
+
+function RowMenu({ row, closed, actions, move }: { row: PlanRow; closed: boolean; actions: Actions; move: Move }) {
   if (closed) return <span className="mx-1 block size-11 shrink-0" />;
   const item = "flex h-11 cursor-default items-center rounded-field px-3 text-[0.9375rem] outline-none select-none data-highlighted:bg-field";
   return (
@@ -207,6 +257,21 @@ function RowMenu({ row, closed, actions }: { row: PlanRow; closed: boolean; acti
             <Menu.Item onClick={() => actions.edit(row)} className={item}>
               Edit
             </Menu.Item>
+            {move.up && (
+              <Menu.Item onClick={move.up} className={item}>
+                Move up
+              </Menu.Item>
+            )}
+            {move.down && (
+              <Menu.Item onClick={move.down} className={item}>
+                Move down
+              </Menu.Item>
+            )}
+            {row.wishPrice && (
+              <Menu.Item onClick={() => actions.reprice(row)} className={item}>
+                Use the wish&apos;s price ({formatMoney(row.wishPrice.total)})
+              </Menu.Item>
+            )}
             <Menu.Item onClick={() => actions.remove(row)} className={cn(item, "text-destructive")}>
               Delete
             </Menu.Item>

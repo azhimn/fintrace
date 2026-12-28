@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ArrangeSection } from "@/components/overview/arrange";
 import { RecentList } from "@/components/overview/recent-list";
 import { NeedsWants } from "@/components/overview/needs-wants";
 import { AddressWindow, Band } from "@/components/shell/band";
@@ -122,14 +123,18 @@ export default async function OverviewPage() {
 
         <div className="grid grid-cols-1 gap-x-8 lg:grid-cols-2">
           <div>
-            <Section title="Funds">
-              {own.length === 0 ? (
-                <Empty>No Funds yet. Run the seed command from the README to create the starting set.</Empty>
-              ) : (
-                <ul className="rounded-panel bg-panel">
-                  {own.map((a) => (
-                    <li key={a.id} className="border-t border-divider px-4 py-3 text-[0.9375rem] first:border-t-0">
-                      <div className="flex items-center justify-between gap-4">
+            <ArrangeSection
+              title="Funds"
+              list="accounts"
+              order={accounts.map((a) => a.id)}
+              rowClass="border-t border-divider px-4 py-3 text-[0.9375rem] first:border-t-0"
+              empty={<Empty>No Funds yet. Run the seed command from the README to create the starting set.</Empty>}
+              rows={own.map((a) => ({
+                id: a.id,
+                name: a.name,
+                content: (
+                  <>
+                    <div className="flex items-center justify-between gap-4">
                       <span className="flex min-w-0 items-center gap-3">
                         <IconBadge icon={iconOf(a, "wallet")} hue={hueVar(a.hue)} />
                         <span className="min-w-0">
@@ -142,59 +147,56 @@ export default async function OverviewPage() {
                         </span>
                       </span>
                       <Money value={balances.get(a.id) ?? 0} />
-                      </div>
-                      <Breakdown label="By Budget" rows={breakdownOf(pairs, 0, a.id, budgetNames)} className="-mt-1.5 ml-11" />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Section>
+                    </div>
+                    <Breakdown label="By Budget" rows={breakdownOf(pairs, 0, a.id, budgetNames)} className="-mt-1.5 ml-11" />
+                  </>
+                ),
+              }))}
+            />
 
-            <Section title="Budgets">
-              {active.length === 0 ? (
-                <Empty>
-                  Nothing in a Budget yet. Record income, then use a Transfer to move it from Unallocated into a Budget.
-                </Empty>
-              ) : (
-                <ul className="rounded-panel bg-panel">
-                  {active.map((e) => {
-                    const b = budgets.get(e.id)!;
-                    // A savings Budget fills toward its goal; the rest fill as they're spent.
-                    const used = e.isSavings ? (e.goal ? goalPace(e.goal, b.remaining, null, date).progress : 0) : b.overBudget ? 1 : Math.min(b.used ?? 0, 1);
-                    return (
-                      <li key={e.id} className="border-t border-divider px-4 py-3 first:border-t-0">
-                        <div className="flex items-center justify-between gap-4 text-[0.9375rem]">
-                          <span className="flex min-w-0 items-center gap-2">
-                            <IconBadge icon={iconOf(e, "wallet")} hue={envelopeHue(e)} className="size-6" />
-                            <span className="truncate">{e.name}</span>
+            <ArrangeSection
+              title="Budgets"
+              list="envelopes"
+              order={envelopes.map((e) => e.id)}
+              rowClass="border-t border-divider px-4 py-3 first:border-t-0"
+              empty={<Empty>Nothing in a Budget yet. Record income, then use a Transfer to move it from Unallocated into a Budget.</Empty>}
+              rows={active.map((e) => {
+                const b = budgets.get(e.id)!;
+                // A savings Budget fills toward its goal; the rest fill as they're spent.
+                const used = e.isSavings ? (e.goal ? goalPace(e.goal, b.remaining, null, date).progress : 0) : b.overBudget ? 1 : Math.min(b.used ?? 0, 1);
+                return {
+                  id: e.id,
+                  name: e.name,
+                  content: (
+                    <>
+                      <div className="flex items-center justify-between gap-4 text-[0.9375rem]">
+                        <span className="flex min-w-0 items-center gap-2">
+                          <IconBadge icon={iconOf(e, "wallet")} hue={envelopeHue(e)} className="size-6" />
+                          <span className="truncate">{e.name}</span>
+                        </span>
+                        {b.overBudget ? (
+                          <span>
+                            <Money value={b.remaining} /> <span className="text-sm text-destructive">over</span>
                           </span>
-                          {b.overBudget ? (
-                            <span>
-                              <Money value={b.remaining} /> <span className="text-sm text-destructive">over</span>
-                            </span>
-                          ) : (
-                            <span>
-                              <Money value={b.remaining} />{" "}
-                              <span className="text-sm text-muted-foreground">{e.isSavings ? (e.goal ? `of ${formatMoney(e.goal)}` : "saved") : "left"}</span>
-                            </span>
-                          )}
-                        </div>
-                        <div
-                          role="img"
-                          aria-label={e.isSavings ? `${formatMoney(b.remaining)} saved${e.goal ? ` of ${formatMoney(e.goal)}` : ""}` : `${formatMoney(b.spent)} spent of ${formatMoney(b.allocated)}`}
-                          className="mt-2 h-2 overflow-hidden rounded-full bg-track"
-                        >
-                          <div
-                            className="h-full rounded-full"
-                            style={{ width: `${used * 100}%`, background: b.overBudget ? "var(--destructive-soft)" : envelopeHue(e) }}
-                          />
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </Section>
+                        ) : (
+                          <span>
+                            <Money value={b.remaining} />{" "}
+                            <span className="text-sm text-muted-foreground">{e.isSavings ? (e.goal ? `of ${formatMoney(e.goal)}` : "saved") : "left"}</span>
+                          </span>
+                        )}
+                      </div>
+                      <div
+                        role="img"
+                        aria-label={e.isSavings ? `${formatMoney(b.remaining)} saved${e.goal ? ` of ${formatMoney(e.goal)}` : ""}` : `${formatMoney(b.spent)} spent of ${formatMoney(b.allocated)}`}
+                        className="mt-2 h-2 overflow-hidden rounded-full bg-track"
+                      >
+                        <div className="h-full rounded-full" style={{ width: `${used * 100}%`, background: b.overBudget ? "var(--destructive-soft)" : envelopeHue(e) }} />
+                      </div>
+                    </>
+                  ),
+                };
+              })}
+            />
           </div>
 
           <div>

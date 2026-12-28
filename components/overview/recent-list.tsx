@@ -15,7 +15,7 @@ const SWIPE = 72;
 export function RecentList({ rows }: { rows: Row[] }) {
   const { open } = useRecord();
   const duplicate = (input: RecordInput) =>
-    open({ initial: { ...input, id: crypto.randomUUID(), date: today(), planItemId: null } });
+    open({ initial: { ...input, id: crypto.randomUUID(), date: today(), planItemId: null, wishlistId: null } });
 
   return (
     <ul className="overflow-hidden rounded-panel bg-panel">

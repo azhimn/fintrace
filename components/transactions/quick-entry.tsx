@@ -42,7 +42,7 @@ export function QuickEntry() {
 
   function pick(s: Suggestion) {
     setState((prev) => {
-      const next = { ...prev, ...fromInput(s.fill), planItemId: s.fill.planItemId ?? null };
+      const next = { ...prev, ...fromInput(s.fill), planItemId: s.fill.planItemId ?? null, wishlistId: s.fill.wishlistId ?? null };
       return s.fill.sourceAccountId ? next : withType(next, next.type, funds);
     });
     setErrors({});
@@ -177,6 +177,7 @@ export function QuickEntry() {
           onChange={(v) => {
             set("item", v);
             if (state.planItemId) set("planItemId", null);
+            if (state.wishlistId) set("wishlistId", null);
           }}
           onPick={pick}
           invalid={!!errors.item}
