@@ -44,9 +44,10 @@ export function CountRow({ cycleId, account, computed, difference, history, open
 
   function save(e: React.FormEvent) {
     e.preventDefault();
-    const counted = parseAmount(text);
+    // Saving it empty means the count matched what's recorded.
+    const counted = text.trim() ? parseAmount(text) : computed;
     if (counted === null) return setError("Enter the amount you counted, like 1.250.000 or 1,25jt");
-    run(() => addCount(cycleId, { accountId: account.id, counted }), `Counted ${account.name}`, () => {
+    run(() => addCount(cycleId, { accountId: account.id, counted }), text.trim() ? `Counted ${account.name}` : `${account.name} matches`, () => {
       setText("");
       setCalculator(false);
     });
@@ -150,7 +151,7 @@ export function CountRow({ cycleId, account, computed, difference, history, open
                 onChange={(e) => setText(formatAmountInput(e.target.value))}
                 inputMode="numeric"
                 autoComplete="off"
-                placeholder={latest ? "Count again" : "What you counted"}
+                placeholder={`${formatMoney(computed).replace(/^Rp\s*/, "")} if it matches`}
                 className={cn(fieldClass, "figure pl-10")}
               />
             </div>
