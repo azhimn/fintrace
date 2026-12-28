@@ -8,10 +8,11 @@ import type { PlanInput } from "@/components/record/record-form";
 import { menuPopup } from "@/components/shell/action";
 import { useRecord } from "@/components/record/record-provider";
 import { toasts } from "@/components/record/toast";
+import { moved, movedToEnd, Order } from "@/components/settings/lists";
 import { Empty } from "@/components/shell/bits";
 import { Labelled, type Look, TypeBadge } from "@/components/transactions/transaction-list";
 import { Button } from "@/components/ui/button";
-import { formatMoney } from "@/lib/format";
+import { formatDate, formatMoney } from "@/lib/format";
 import type { RecordType } from "@/lib/record";
 import { cn } from "@/lib/utils";
 
@@ -38,6 +39,8 @@ const Figure = ({ value, muted }: { value: number; muted?: boolean }) => (
 export function PlanTable({ rows, cycle, recordDate }: { rows: PlanRow[]; cycle: Cycle; recordDate: string }) {
   const { open } = useRecord();
   const [copying, setCopying] = useState(false);
+  const [arranging, setArranging] = useState(false);
+  const [busy, setBusy] = useState(false);
   const plan = { cycleId: cycle.id, cycleStart: cycle.startDate };
 
   const actions = {
@@ -70,9 +73,26 @@ export function PlanTable({ rows, cycle, recordDate }: { rows: PlanRow[]; cycle:
 
   const ids = rows.map((r) => r.input.id);
   async function order(next: string[], done?: string) {
-    const error = await reorderPlan(cycle.id, next);
-    if (error || done) toasts.add({ title: error ?? done!, timeout: 4000 });
+    setBusy(true);
+    try {
+      const error = await reorderPlan(cycle.id, next);
+      if (error || done) toasts.add({ title: error ?? done!, timeout: 4000 });
+    } finally {
+      setBusy(false);
+    }
   }
+  const all = ids.map((id) => ({ id }));
+  /** ⤒ ↑ ↓ ⤓ for one row while arranging; each tap saves and Funds after follows. */
+  const arrange = (row: PlanRow) => (
+    <Order
+      name={row.input.item}
+      top={movedToEnd(all, row.input.id, "top")}
+      up={moved(all, row.input.id, -1)}
+      down={moved(all, row.input.id, 1)}
+      bottom={movedToEnd(all, row.input.id, "bottom")}
+      run={(next) => !busy && order(next)}
+    />
+  );
   const move = (row: PlanRow, step: -1 | 1) => {
     const at = ids.indexOf(row.input.id);
     const next = [...ids];
@@ -135,14 +155,48 @@ export function PlanTable({ rows, cycle, recordDate }: { rows: PlanRow[]; cycle:
   }
 
   const moves = (row: PlanRow) => {
-    const at = ids.indexOf(row.input.id);
-    return { up: at > 0 ? () => move(row, -1) : null, down: at < ids.length - 1 ? () => move(row, 1) : null };
+    const id = row.input.id;
+    const at = ids.indexOf(id);
+    const rest = ids.filter((x) => x !== id);
+    return {
+      top: at > 1 ? () => order([id, ...rest]) : null,
+      up: at > 0 ? () => move(row, -1) : null,
+      down: at < ids.length - 1 ? () => move(row, 1) : null,
+      bottom: at < ids.length - 2 ? () => order([...rest, id]) : null,
+    };
   };
 
   return (
     <div className="flex flex-col gap-3">
-      <ul className="overflow-hidden rounded-panel bg-panel lg:hidden">
-        {rows.map((row) => (
+      {!cycle.closed && rows.length > 1 && (
+        <div className="-mt-1 -mb-1 flex justify-end">
+          <button
+            type="button"
+            aria-pressed={arranging}
+            onClick={() => setArranging((a) => !a)}
+            className={cn("h-9 rounded-button px-3 text-sm hover:bg-accent", arranging ? "bg-foreground text-window hover:bg-foreground" : "text-muted-foreground")}
+          >
+            {arranging ? "Done" : "Arrange"}
+          </button>
+        </div>
+      )}
+      <ul className={cn("overflow-hidden rounded-panel bg-panel lg:hidden", busy && "opacity-70")}>
+        {arranging &&
+          rows.map((row) => (
+            <li key={row.input.id} className="flex items-center gap-2 border-t border-divider py-2 pr-1 pl-4 first:border-t-0">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[0.9375rem]">{row.input.item}</span>
+                <span className="mt-px block truncate text-xs text-muted-foreground">
+                  {[row.input.date && formatDate(row.input.date), formatMoney(row.planned)].filter(Boolean).join(" · ")}
+                </span>
+                <span className="mt-px block text-xs text-muted-foreground">
+                  Funds after <Figure value={row.expected} muted />
+                </span>
+              </span>
+              {arrange(row)}
+            </li>
+          ))}
+        {!arranging && rows.map((row) => (
           <li key={row.input.id} className="flex items-center border-t border-divider first:border-t-0">
             <button
               type="button"
@@ -181,17 +235,22 @@ export function PlanTable({ rows, cycle, recordDate }: { rows: PlanRow[]; cycle:
         ))}
       </ul>
 
-      <div className="hidden overflow-x-auto rounded-panel bg-panel lg:block">
+      <div className={cn("hidden overflow-x-auto rounded-panel bg-panel lg:block", busy && "opacity-70")}>
         <table className="w-full text-left text-[0.9375rem]">
           <thead className="text-[0.8125rem] text-muted-foreground">
             <tr>
               <th scope="col" className="py-2.5 pl-4 font-medium">Item</th>
               <th scope="col" className="px-3 py-2.5 font-medium">Budget</th>
               <th scope="col" className="px-3 py-2.5 text-right font-medium">Planned</th>
-              <th scope="col" className="px-3 py-2.5 text-right font-medium">Actual</th>
-              <th scope="col" className="px-3 py-2.5 text-right font-medium">Left</th>
+              {/* Arranging is about order and Funds after, so Actual and Left step aside for the buttons. */}
+              {!arranging && (
+                <>
+                  <th scope="col" className="px-3 py-2.5 text-right font-medium">Actual</th>
+                  <th scope="col" className="px-3 py-2.5 text-right font-medium">Left</th>
+                </>
+              )}
               <th scope="col" className="px-3 py-2.5 text-right font-medium">Expected Funds</th>
-              <th scope="col" className="w-14"><span className="sr-only">Actions</span></th>
+              <th scope="col" className={arranging ? "w-44" : "w-14"}><span className="sr-only">{arranging ? "Order" : "Actions"}</span></th>
             </tr>
           </thead>
           <tbody>
@@ -213,15 +272,17 @@ export function PlanTable({ rows, cycle, recordDate }: { rows: PlanRow[]; cycle:
                 <td className="px-3 py-2.5 text-right">
                   <Figure value={row.planned} />
                 </td>
-                <td className="px-3 py-2.5 text-right">{row.spends || row.actual ? <Figure value={row.actual} muted /> : null}</td>
-                <td className="px-3 py-2.5 text-right">
-                  {row.spends && <Figure value={row.variance} muted />}
-                </td>
+                {!arranging && (
+                  <>
+                    <td className="px-3 py-2.5 text-right">{row.spends || row.actual ? <Figure value={row.actual} muted /> : null}</td>
+                    <td className="px-3 py-2.5 text-right">{row.spends && <Figure value={row.variance} muted />}</td>
+                  </>
+                )}
                 <td className="px-3 py-2.5 text-right">
                   <Figure value={row.expected} />
                 </td>
                 <td className="pr-1">
-                  <RowMenu row={row} closed={cycle.closed} actions={actions} move={moves(row)} />
+                  {arranging ? arrange(row) : <RowMenu row={row} closed={cycle.closed} actions={actions} move={moves(row)} />}
                 </td>
               </tr>
             ))}
@@ -235,7 +296,7 @@ export function PlanTable({ rows, cycle, recordDate }: { rows: PlanRow[]; cycle:
 
 type Actions = Record<"record" | "edit" | "remove" | "reprice", (row: PlanRow) => unknown>;
 
-type Move = { up: (() => unknown) | null; down: (() => unknown) | null };
+type Move = Record<"top" | "up" | "down" | "bottom", (() => unknown) | null>;
 
 function RowMenu({ row, closed, actions, move }: { row: PlanRow; closed: boolean; actions: Actions; move: Move }) {
   if (closed) return <span className="mx-1 block size-11 shrink-0" />;
@@ -257,15 +318,20 @@ function RowMenu({ row, closed, actions, move }: { row: PlanRow; closed: boolean
             <Menu.Item onClick={() => actions.edit(row)} className={item}>
               Edit
             </Menu.Item>
-            {move.up && (
-              <Menu.Item onClick={move.up} className={item}>
-                Move up
-              </Menu.Item>
-            )}
-            {move.down && (
-              <Menu.Item onClick={move.down} className={item}>
-                Move down
-              </Menu.Item>
+            {(
+              [
+                ["top", "Move to top"],
+                ["up", "Move up"],
+                ["down", "Move down"],
+                ["bottom", "Move to bottom"],
+              ] as const
+            ).map(
+              ([key, label]) =>
+                move[key] && (
+                  <Menu.Item key={key} onClick={move[key]} className={item}>
+                    {label}
+                  </Menu.Item>
+                ),
             )}
             {row.wishPrice && (
               <Menu.Item onClick={() => actions.reprice(row)} className={item}>

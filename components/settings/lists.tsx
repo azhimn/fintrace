@@ -1,6 +1,6 @@
 "use client";
 
-import { CaretDownIcon, CaretUpIcon } from "@phosphor-icons/react";
+import { CaretDoubleDownIcon, CaretDoubleUpIcon, CaretDownIcon, CaretUpIcon } from "@phosphor-icons/react";
 import { Popover } from "@base-ui/react/popover";
 import { useId, useState, ViewTransition } from "react";
 import { deleteEnvelope, reorder, saveAccount, saveCategory, saveEnvelope, saveSubcategory } from "@/app/(app)/actions";
@@ -39,17 +39,52 @@ export function moved<T extends { id: string }>(rows: T[], id: string, step: -1 
   return ids;
 }
 
-export function Order({ name, up, down, run }: { name: string; up: string[] | null; down: string[] | null; run: (ids: string[]) => void }) {
+/** `rows` with `id` moved to the top or bottom of the rows that pass `same`; null when it's already there. */
+export function movedToEnd<T extends { id: string }>(rows: T[], id: string, end: "top" | "bottom", same: (a: T) => boolean = () => true) {
+  const shown = rows.filter(same).map((r) => r.id);
+  const target = end === "top" ? shown[0] : shown.at(-1);
+  if (target === id) return null;
+  const ids = rows.map((r) => r.id).filter((x) => x !== id);
+  ids.splice(ids.indexOf(target!) + (end === "top" ? 0 : 1), 0, id);
+  return ids;
+}
+
+export function Order({
+  name,
+  up,
+  down,
+  top,
+  bottom,
+  run,
+}: {
+  name: string;
+  up: string[] | null;
+  down: string[] | null;
+  /** Shown only when given: jump straight to either end. */
+  top?: string[] | null;
+  bottom?: string[] | null;
+  run: (ids: string[]) => void;
+}) {
   const button =
     "flex size-11 shrink-0 items-center justify-center rounded-button text-quiet-control transition-colors enabled:cursor-pointer hover:bg-accent hover:text-foreground disabled:opacity-30 disabled:hover:bg-transparent";
   return (
     <span className="flex shrink-0">
+      {top !== undefined && (
+        <button type="button" aria-label={`Move ${name} to the top`} disabled={!top} onClick={() => top && run(top)} className={button}>
+          <CaretDoubleUpIcon weight="fill" className="size-4" />
+        </button>
+      )}
       <button type="button" aria-label={`Move ${name} up`} disabled={!up} onClick={() => up && run(up)} className={button}>
         <CaretUpIcon weight="fill" className="size-4" />
       </button>
       <button type="button" aria-label={`Move ${name} down`} disabled={!down} onClick={() => down && run(down)} className={button}>
         <CaretDownIcon weight="fill" className="size-4" />
       </button>
+      {bottom !== undefined && (
+        <button type="button" aria-label={`Move ${name} to the bottom`} disabled={!bottom} onClick={() => bottom && run(bottom)} className={button}>
+          <CaretDoubleDownIcon weight="fill" className="size-4" />
+        </button>
+      )}
     </span>
   );
 }
