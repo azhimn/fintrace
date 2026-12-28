@@ -29,11 +29,14 @@ type Props = {
   external: string;
   /** The date an adjustment gets. */
   adjustOn: string;
+  /** Budgets an adjustment can land in, Unallocated first. */
+  budgets: { id: string; name: string }[];
 };
 
 /** One Fund on Reconcile: its recorded balance, a field for what was counted, and the difference. */
-export function CountRow({ cycleId, account, computed, difference, history, open, external, adjustOn }: Props) {
+export function CountRow({ cycleId, account, computed, difference, history, open, external, adjustOn, budgets }: Props) {
   const [text, setText] = useState("");
+  const [budget, setBudget] = useState(budgets[0]?.id ?? "");
   const [calculator, setCalculator] = useState(false);
   const { run, pending, alert, setError } = useAction();
   const id = useId();
@@ -55,8 +58,8 @@ export function CountRow({ cycleId, account, computed, difference, history, open
       id: crypto.randomUUID(),
       item: `Reconcile ${account.name}`,
       ...(difference > 0
-        ? { type: "income" as const, sourceAccountId: external, destAccountId: account.id }
-        : { type: "expense" as const, sourceAccountId: account.id, destAccountId: external }),
+        ? { type: "income" as const, sourceAccountId: external, destAccountId: account.id, destEnvelopeId: budget }
+        : { type: "expense" as const, sourceAccountId: account.id, destAccountId: external, sourceEnvelopeId: budget }),
       amount: Math.abs(difference),
       date: adjustOn,
       note: `Adjusted to the ${formatMoney(latest.counted)} counted`,
@@ -102,14 +105,30 @@ export function CountRow({ cycleId, account, computed, difference, history, open
             {difference === 0 ? (
               <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs">Matches</span>
             ) : (
-              <span className="rounded-full bg-destructive-soft/50 px-2.5 py-0.5 text-xs text-destructive">
+              <span className="rounded-full bg-destructive-soft/50 px-2.5 py-0.5 text-xs whitespace-nowrap text-destructive">
                 <span className="figure">{formatMoney(Math.abs(difference!))}</span> {difference! > 0 ? "more" : "short"}
               </span>
             )}
             {open && difference !== 0 && (
-              <Button variant="secondary" disabled={pending} onClick={adjust} className="h-11 px-4 text-[0.9375rem]">
-                Adjust
-              </Button>
+              <>
+                {/* A rate or price change belongs to the Budget holding it, like USD in Investment. */}
+                <select
+                  aria-label={`Budget the adjustment ${difference! > 0 ? "goes into" : "comes out of"}`}
+                  value={budget}
+                  onChange={(e) => setBudget(e.target.value)}
+                  disabled={pending}
+                  className={cn(fieldClass, "w-auto max-w-40")}
+                >
+                  {budgets.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+                <Button variant="secondary" disabled={pending} onClick={adjust} className="h-11 px-4 text-[0.9375rem]">
+                  Adjust
+                </Button>
+              </>
             )}
           </span>
         </div>
