@@ -19,7 +19,8 @@ import {
   transactions,
   wishlist,
 } from "./db/schema";
-import { combineSplits, lineTotal, pairBalances } from "./finance";
+import { borrowBalances, combineSplits, lineTotal, pairBalances, repaySplit } from "./finance";
+import { formatMoney } from "./format";
 import { HUES, nextHue } from "./hue";
 import { ICON_KEYS } from "./icons";
 import { bindingProblem, DEFAULT_SHORTCUTS, shortcutConflicts, type ShortcutAction } from "./shortcuts";
@@ -305,6 +306,31 @@ export function scopedTo(db: Db, userId: string) {
     return { row: { ...row, envelopeId: out ? (records[0].sourceEnvelopeId ?? null) : row.envelopeId }, records };
   }
 
+  /**
+   * An expense someone paid out of what they owe the user: a Money in repayment from `person` into
+   * the expense's Fund, back over their loans' Budgets oldest first, so the Fund nets to zero.
+   */
+  async function paidFromOwed(person: unknown, expense: { type: string; item: string; date: string; sourceAccountId: string } & Parameters<typeof lineTotal>[0]) {
+    if (expense.type !== "expense") return "Only an expense can be paid from what someone owes";
+    const name = typeof person === "string" ? person.trim() : "";
+    const rows = (await db.select().from(borrows).where(and(eq(borrows.userId, userId), eq(borrows.settled, false)))).filter(
+      (b) => (b.lender === SELF ? b.lendee : b.lender) === name,
+    );
+    const owed = borrowBalances(rows, SELF)[0]?.net ?? 0;
+    if (owed <= 0) return `${name || "They"} doesn't owe you anything`;
+    const amount = lineTotal(expense);
+    if (amount > owed) return `${name} owes you only ${formatMoney(owed)}. Lower the amount, or record the rest without them`;
+    return buildBorrow({
+      person: name,
+      direction: "in",
+      item: expense.item,
+      amount,
+      date: expense.date,
+      sourceAccountId: expense.sourceAccountId,
+      splits: repaySplit(rows, amount),
+    });
+  }
+
   /** True when a money record of borrow `id` sits in a closed cycle. */
   const lockedBorrow = async (id: string) =>
     (
@@ -463,11 +489,22 @@ export function scopedTo(db: Db, userId: string) {
       if (!parsed.success) return { ok: false as const, error: parsed.error };
       if (!cycle) return { ok: false as const, needsCycle: true as const };
       if (cycle.status === "closed") return { ok: false as const, closed: true as const };
+      const paidBy = (input as { paidBy?: unknown } | null)?.paidBy;
+      const repaid = paidBy == null ? null : await paidFromOwed(paidBy, parsed.data);
+      if (typeof repaid === "string") return { ok: false as const, message: repaid };
       // The id comes from the browser: a retried offline entry hits the conflict and is kept once.
-      await db
-        .insert(transactions)
-        .values({ ...parsed.data, cycleId: cycle.id })
-        .onConflictDoNothing({ target: transactions.id });
+      await db.transaction(async (tx) => {
+        const [added] = await tx
+          .insert(transactions)
+          .values({ ...parsed.data, cycleId: cycle.id })
+          .onConflictDoNothing({ target: transactions.id })
+          .returning({ id: transactions.id });
+        // A resent entry was saved before, with its repayment.
+        if (!added || !repaid) return;
+        // The repayment shares the expense's id, so Undo can find and remove it too.
+        await tx.insert(borrows).values({ ...repaid.row, id: added.id });
+        await tx.insert(transactions).values(repaid.records.map((r) => ({ ...r, borrowId: added.id })));
+      });
       await syncWishes([parsed.data.wishlistId]);
       return { ok: true as const };
     },

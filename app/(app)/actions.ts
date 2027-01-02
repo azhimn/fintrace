@@ -16,6 +16,7 @@ export type SaveResult =
 type Outcome =
   | { ok: true }
   | { ok: false; error: ZodError }
+  | { ok: false; message: string }
   | { ok: false; closed: true }
   | { ok: false; missing: true }
   | { ok: false; needsCycle: true };
@@ -29,6 +30,7 @@ async function explain(outcome: Outcome, input: unknown): Promise<SaveResult> {
     const fields = fieldErrors(outcome.error);
     return { ok: false, error: Object.values(fields)[0] ?? "Check the highlighted fields", fields };
   }
+  if ("message" in outcome) return { ok: false, error: outcome.message };
   if ("closed" in outcome) return { ok: false, error: "That date is in a closed cycle. Pick a date in the open one." };
   if ("missing" in outcome) return { ok: false, error: "That record no longer exists." };
   const dal = await getDal();

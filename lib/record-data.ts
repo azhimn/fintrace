@@ -1,17 +1,19 @@
 import "server-only";
-import type { Dal } from "./dal";
+import { SELF, type Dal } from "./dal";
+import { borrowBalances } from "./finance";
 import { envelopeHue } from "./hue";
 import { DEFAULT_SHORTCUTS } from "./shortcuts";
 
 /** What Quick Record needs to draw its choices, for the signed-in user. */
 export async function recordData(dal: Dal) {
-  const [accounts, envelopes, categories, subcategories, settings, usage] = await Promise.all([
+  const [accounts, envelopes, categories, subcategories, settings, usage, borrows] = await Promise.all([
     dal.accounts(),
     dal.envelopes(),
     dal.categories(),
     dal.subcategories(),
     dal.settings(),
     dal.accountUsage(),
+    dal.borrows(),
   ]);
   return {
     accounts: accounts
@@ -29,6 +31,11 @@ export async function recordData(dal: Dal) {
           .map((s) => ({ id: s.id, name: s.name, defaultClassification: s.defaultClassification, defaultEnvelopeId: s.defaultEnvelopeId })),
       })),
     shortcuts: { ...DEFAULT_SHORTCUTS, ...settings?.shortcuts },
+    /** People who owe the user, for an expense they paid out of it. */
+    owedBy: borrowBalances(borrows, SELF)
+      .filter((p) => p.net > 0)
+      .map(({ person, net }) => ({ person, net }))
+      .sort((a, b) => a.person.localeCompare(b.person)),
   };
 }
 
