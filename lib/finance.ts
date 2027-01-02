@@ -85,20 +85,26 @@ export function usableFunds(accts: Account[], balances: Map<string, number>) {
 
 /**
  * Balance after each row, in the order given: income (and opening rows) add, expense and saving
- * subtract, transfers change nothing. Callers order transactions by date then created_at, and
- * plan items by sort_no, which gives the plan's Expected Funds.
+ * subtract, transfers change nothing unless they cross into or out of a savings Budget: a move out
+ * (a withdrawal) adds and a move in subtracts, like Usable funds. Callers order transactions by
+ * date then created_at, and plan items by sort_no, which gives the plan's Expected Funds.
  */
-export function runningBalance(rows: (Flow & { isOpening?: boolean })[]) {
+export function runningBalance(rows: (Flow & { isOpening?: boolean })[], savingsIds = new Set<string>()) {
   let balance = 0;
   return rows.map((t) => {
     if (t.isOpening || t.type === "income") balance += lineTotal(t);
     else if (isSpend(t)) balance -= lineTotal(t);
+    else if (t.type === "transfer") {
+      const from = savingsIds.has(t.sourceEnvelopeId ?? "");
+      const into = savingsIds.has(t.destEnvelopeId ?? "");
+      if (from !== into) balance += from ? lineTotal(t) : -lineTotal(t);
+    }
     return balance;
   });
 }
 
 /** The plan's last Expected Funds value. */
-export const projectedRemainder = (plan: PlanItem[]) => runningBalance(plan).at(-1) ?? 0;
+export const projectedRemainder = (plan: PlanItem[], savingsIds?: Set<string>) => runningBalance(plan, savingsIds).at(-1) ?? 0;
 
 export type EnvelopeBalance = {
   planned: number;
@@ -356,7 +362,7 @@ export function savingsHeld(accts: Account[], pairs: Map<string, number>, saving
  * savings Budget from one that isn't. Withdrawn: moves the other way. Spending from a savings
  * Budget (paying the tuition) is what it was saved for, so it counts as neither.
  */
-export function savingsFlow(txns: Txn[], savingsIds: Set<string>) {
+export function savingsFlow(txns: (Flow & { isOpening?: boolean; borrowId?: string | null })[], savingsIds: Set<string>) {
   let saved = 0;
   let withdrawn = 0;
   for (const t of txns) {

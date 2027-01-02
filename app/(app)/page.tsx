@@ -102,7 +102,7 @@ export default async function OverviewPage() {
             </div>
             <div>
               <dt className="text-kraft-ink">Projected remainder</dt>
-              <dd>{plan.length ? <Money value={projectedRemainder(plan)} /> : <span className="text-kraft-ink">No plan yet</span>}</dd>
+              <dd>{plan.length ? <Money value={projectedRemainder(plan, savingsIds)} /> : <span className="text-kraft-ink">No plan yet</span>}</dd>
             </div>
           </dl>
         </AddressWindow>

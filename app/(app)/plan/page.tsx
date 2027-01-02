@@ -4,7 +4,7 @@ import { AddressWindow, Band } from "@/components/shell/band";
 import { Empty, Money, Section } from "@/components/shell/bits";
 import { CycleStepper, pickCycle } from "@/components/shell/cycle-stepper";
 import { today } from "@/lib/calendar";
-import { lineTotal, planVsActual, projectedRemainder, runningBalance } from "@/lib/finance";
+import { lineTotal, planVsActual, runningBalance, savingsFlow } from "@/lib/finance";
 import { formatDate } from "@/lib/format";
 import { envelopeHue } from "@/lib/hue";
 import { iconOf } from "@/lib/icons";
@@ -39,7 +39,9 @@ export default async function PlanPage({ searchParams }: PageProps<"/plan">) {
   // Ordered by sort_no (plan) and by date, then created_at (transactions), as lib/finance expects.
   const [plan, txns, wishes] = await Promise.all([dal.planItems(cycle.id), dal.transactions(cycle.id), dal.wishlist()]);
   const wishOf = new Map(wishes.map((w) => [w.id, w]));
-  const expected = runningBalance(plan);
+  const savingsIds = new Set(envelopes.filter((e) => e.isSavings).map((e) => e.id));
+  const expected = runningBalance(plan, savingsIds);
+  const withdrawn = savingsFlow(plan, savingsIds).withdrawn;
   const vs = planVsActual([], plan, txns, accounts).items;
   const names = new Map(accounts.map((a) => [a.id, a.name]));
   const budgets = new Map(envelopes.map((e) => [e.id, { name: e.name, hue: envelopeHue(e), icon: iconOf(e, "wallet") }]));
@@ -55,10 +57,10 @@ export default async function PlanPage({ searchParams }: PageProps<"/plan">) {
         <AddressWindow label="Projected remainder" className="mt-2">
           <p className="text-[0.8125rem] font-medium text-kraft-ink">Projected remainder</p>
           <Money
-            value={projectedRemainder(plan)}
+            value={expected.at(-1) ?? 0}
             className="mt-0.5 block text-[2.125rem] leading-tight font-semibold tracking-[-0.01em]"
           />
-          <dl className="mt-2 grid grid-cols-2 gap-3 text-[0.8125rem]">
+          <dl className={`mt-2 grid gap-3 text-[0.8125rem] ${withdrawn > 0 ? "grid-cols-3" : "grid-cols-2"}`}>
             <div>
               <dt className="text-kraft-ink">Planned income</dt>
               <dd>
@@ -71,6 +73,14 @@ export default async function PlanPage({ searchParams }: PageProps<"/plan">) {
                 <Money value={sum(["expense", "saving"])} />
               </dd>
             </div>
+            {withdrawn > 0 && (
+              <div>
+                <dt className="text-kraft-ink">From savings</dt>
+                <dd>
+                  <Money value={withdrawn} />
+                </dd>
+              </div>
+            )}
           </dl>
         </AddressWindow>
       </Band>

@@ -149,6 +149,21 @@ describe("running balance", () => {
     expect(projectedRemainder(plan)).toBe(2_259_316);
     expect(projectedRemainder([])).toBe(0);
   });
+
+  it("adds a withdrawal from a savings Budget and subtracts a move into one", () => {
+    const savings = new Set(["tuition"]);
+    const move = (from: string, to: string, amount: number) =>
+      row({ type: "transfer", sourceAccountId: "jago", destAccountId: "jago", sourceEnvelopeId: from, destEnvelopeId: to, amount });
+    const rows = [
+      row({ type: "income", sourceAccountId: "external", destAccountId: "jago", amount: 1_000 }),
+      move("tuition", "meal", 300),
+      move("meal", "tuition", 100),
+      move("meal", "transport", 50),
+      move("tuition", "tuition", 20),
+    ];
+    expect(runningBalance(rows, savings)).toEqual([1_000, 1_300, 1_200, 1_200, 1_200]);
+    expect(runningBalance(rows)).toEqual([1_000, 1_000, 1_000, 1_000, 1_000]);
+  });
 });
 
 describe("envelope balances", () => {
