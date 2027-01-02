@@ -85,6 +85,13 @@
       "when": 1798492303021,
       "tag": "0011_wish_links",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798854749160,
+      "tag": "0012_budget_archive",
+      "breakpoints": true
     }
   ]
 }

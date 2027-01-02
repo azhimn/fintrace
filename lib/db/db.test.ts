@@ -686,6 +686,42 @@ describe("M5 supporting screens", () => {
     expect(sum(now, 1, meal)).toBe(sum(before, 1, meal));
   });
 
+  it("archives a Budget only after moving what it holds to Unallocated, and restores it", async () => {
+    const me = scopedTo(db, (await seedUser(db, "archiver", "hash")).userId);
+    const date = (await import("../calendar")).today();
+    expect(await me.startCycle(date, date, Number(date.slice(8)))).toBeNull();
+    const accts = await me.accounts();
+    const [jago, mandiri, external] = ["Jago", "Mandiri"].map((n) => accts.find((a) => a.name === n)!.id).concat(accts.find((a) => a.kind === "external")!.id);
+    const envs = await me.envelopes();
+    const [meal, holiday, unallocated] = [envs.find((e) => e.name === "Meal")!.id, envs.find((e) => e.name === "Gifts")!.id, envs.find((e) => e.isSystem)!.id];
+    const rec = (over: object) => me.addTransaction({ id: crypto.randomUUID(), item: "x", date, amount: 1, ...over });
+    for (const fund of [jago, mandiri]) expect(await rec({ type: "income", sourceAccountId: external, destAccountId: fund, amount: 200_000 })).toEqual({ ok: true });
+    // Meal holds 120.000 in Jago and is 40.000 overspent in Mandiri.
+    expect(await rec({ type: "transfer", sourceAccountId: jago, destAccountId: jago, sourceEnvelopeId: unallocated, destEnvelopeId: meal, amount: 120_000 })).toEqual({ ok: true });
+    expect(await rec({ type: "expense", sourceAccountId: mandiri, destAccountId: external, sourceEnvelopeId: meal, amount: 40_000 })).toEqual({ ok: true });
+    const sub = (await me.subcategories()).find((s) => s.defaultEnvelopeId === meal);
+
+    const [cycle] = await me.cycles();
+    const pairs = async () => pairBalances(accts, await me.transactions(cycle.id));
+    const before = await pairs();
+    expect(await me.archiveEnvelope(unallocated, true, true)).toMatch(/can't be archived/);
+    expect(await me.archiveEnvelope(meal, true)).toMatch(/still holds money/);
+    expect((await me.envelopes()).find((e) => e.id === meal)!.archived).toBe(false);
+    expect(await me.archiveEnvelope(meal, true, true)).toBeNull();
+    const now = await pairs();
+    expect([now.get(`${jago}|${meal}`), now.get(`${mandiri}|${meal}`)]).toEqual([0, 0]);
+    expect([now.get(`${jago}|${unallocated}`), now.get(`${mandiri}|${unallocated}`)]).toEqual([
+      (before.get(`${jago}|${unallocated}`) ?? 0) + 120_000,
+      (before.get(`${mandiri}|${unallocated}`) ?? 0) - 40_000,
+    ]);
+    expect((await me.envelopes()).find((e) => e.id === meal)!.archived).toBe(true);
+    if (sub) expect((await me.subcategories()).find((s) => s.id === sub.id)!.defaultEnvelopeId).toBeNull();
+    // Nothing held: archives without asking.
+    expect(await me.archiveEnvelope(holiday, true)).toBeNull();
+    expect(await me.archiveEnvelope(meal, false)).toBeNull();
+    expect((await me.envelopes()).find((e) => e.id === meal)!.archived).toBe(false);
+  });
+
   it("pushes due reminders once a local day at the user's hour, and drops devices that are gone", async () => {
     const userId = (await seedUser(db, "pusher", "hash")).userId;
     const me = scopedTo(db, userId);

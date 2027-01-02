@@ -19,7 +19,7 @@ export default async function CategoriesSettingsPage() {
       <main className="mx-auto max-w-5xl px-5 lg:px-8">
         <Section title="Your Categories">
           <CategorySettings
-            budgets={envelopes.map((e) => ({ id: e.id, name: e.name, isSystem: e.isSystem, hue: e.hue, icon: e.icon }))}
+            budgets={envelopes.filter((e) => !e.archived).map((e) => ({ id: e.id, name: e.name, isSystem: e.isSystem, hue: e.hue, icon: e.icon }))}
             categories={categories.map((c) => ({
               id: c.id,
               name: c.name,

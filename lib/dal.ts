@@ -328,9 +328,15 @@ export function scopedTo(db: Db, userId: string) {
     const acquired = new Set(
       (await tx.select({ id: wishlist.id }).from(wishlist).where(and(eq(wishlist.userId, userId), eq(wishlist.acquired, true)))).map((w) => w.id),
     );
-    // A wish already bought isn't planned again.
+    const archived = new Set(
+      (await tx.select({ id: envelopes.id }).from(envelopes).where(and(eq(envelopes.userId, userId), eq(envelopes.archived, true)))).map((e) => e.id),
+    );
+    // A wish already bought isn't planned again, nor is anything for an archived Budget.
     const items = (await tx.select().from(planItems).where(eq(planItems.cycleId, from.id)).orderBy(asc(planItems.sortNo))).filter(
-      (item) => !item.wishlistId || !acquired.has(item.wishlistId),
+      (item) =>
+        (!item.wishlistId || !acquired.has(item.wishlistId)) &&
+        !archived.has(item.sourceEnvelopeId ?? "") &&
+        !archived.has(item.destEnvelopeId ?? ""),
     );
     if (!items.length) return 0;
     const [{ last }] = await tx.select({ last: max(planItems.sortNo) }).from(planItems).where(eq(planItems.cycleId, to.id));
@@ -1090,6 +1096,53 @@ export function scopedTo(db: Db, userId: string) {
       if (row.isSystem) return "Unallocated can't be deleted";
       if (row.inUse) return "It has records or plan items, so it stays. Rename it instead.";
       await db.delete(envelopes).where(and(eq(envelopes.id, id), eq(envelopes.userId, userId)));
+      return null;
+    },
+
+    /**
+     * Archives or restores a Budget. Whatever it still holds in today's open cycle moves to each
+     * Fund's Unallocated first, only with `moveBalance`, so nothing is hidden with money in it.
+     * Its default on subcategories is cleared so new records don't land in it.
+     */
+    archiveEnvelope: async (id: unknown, archived: unknown, moveBalance: unknown = false) => {
+      if (!isId(id) || typeof archived !== "boolean") return "That Budget doesn't exist";
+      const envs = await db.select().from(envelopes).where(eq(envelopes.userId, userId));
+      const budget = envs.find((e) => e.id === id);
+      const unallocated = envs.find((e) => e.isSystem);
+      if (!budget) return "That Budget doesn't exist";
+      if (budget.isSystem) return "Unallocated can't be archived";
+      if (!archived) {
+        await db.update(envelopes).set({ archived }).where(eq(envelopes.id, id));
+        return null;
+      }
+      const date = today();
+      const cycle = await cycleOn(date);
+      const records: (typeof transactions.$inferInsert)[] = [];
+      if (cycle && cycle.status !== "closed" && unallocated) {
+        const [accts, txns] = await Promise.all([
+          db.select().from(accounts).where(eq(accounts.userId, userId)),
+          db.select().from(transactions).where(eq(transactions.cycleId, cycle.id)),
+        ]);
+        for (const [key, amount] of pairBalances(accts, txns)) {
+          if (!amount || !key.endsWith(`|${id}`)) continue;
+          const account = key.split("|")[0];
+          // A negative share (split Budget) is filled from that Fund's Unallocated instead.
+          const [from, to] = amount > 0 ? [budget, unallocated] : [unallocated, budget];
+          records.push({
+            cycleId: cycle.id, date, item: `Allocate to ${to.name}`, type: "transfer", amount: Math.abs(amount),
+            sourceAccountId: account, destAccountId: account, sourceEnvelopeId: from.id, destEnvelopeId: to.id,
+          });
+        }
+      }
+      if (records.length && moveBalance !== true) return `${budget.name} still holds money. Reload and try again.`;
+      await db.transaction(async (tx) => {
+        if (records.length) await tx.insert(transactions).values(records);
+        await tx.update(envelopes).set({ archived }).where(eq(envelopes.id, id));
+        await tx
+          .update(subcategories)
+          .set({ defaultEnvelopeId: null })
+          .where(and(eq(subcategories.defaultEnvelopeId, id), inArray(subcategories.categoryId, ownedCategories)));
+      });
       return null;
     },
 
