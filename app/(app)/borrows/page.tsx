@@ -98,7 +98,7 @@ export default async function BorrowsPage() {
               <BorrowForm
                 people={[...new Set(rows.map(personOf))].sort((a, b) => a.localeCompare(b))}
                 funds={accounts.filter((a) => a.kind !== "external" && !a.archived)}
-                budgets={envelopes}
+                budgets={envelopes.filter((e) => !e.archived)}
                 open={Object.fromEntries(
                   people
                     .filter((p) => p.net > 0)

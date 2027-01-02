@@ -153,6 +153,8 @@ export const deleteWish = async (id: string) => settle((await getDal()).deleteWi
 export const saveAccount = async (id: string | null, patch: unknown) => settle((await getDal()).saveAccount(id, patch));
 export const saveEnvelope = async (id: string | null, input: unknown) => settle((await getDal()).saveEnvelope(id, input));
 export const deleteEnvelope = async (id: string) => settle((await getDal()).deleteEnvelope(id));
+export const archiveEnvelope = async (id: string, archived: boolean, moveBalance?: boolean) =>
+  settle((await getDal()).archiveEnvelope(id, archived, moveBalance));
 export const saveCategory = async (id: string | null, patch: unknown) => settle((await getDal()).saveCategory(id, patch));
 export const saveSubcategory = async (id: string | null, categoryId: string, patch: unknown) =>
   settle((await getDal()).saveSubcategory(id, categoryId, patch));

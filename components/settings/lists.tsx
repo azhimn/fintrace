@@ -3,11 +3,11 @@
 import { CaretDoubleDownIcon, CaretDoubleUpIcon, CaretDownIcon, CaretUpIcon } from "@phosphor-icons/react";
 import { Popover } from "@base-ui/react/popover";
 import { useId, useState, ViewTransition } from "react";
-import { deleteEnvelope, reorder, saveAccount, saveCategory, saveEnvelope, saveSubcategory } from "@/app/(app)/actions";
+import { archiveEnvelope, deleteEnvelope, reorder, saveAccount, saveCategory, saveEnvelope, saveSubcategory } from "@/app/(app)/actions";
 import { Choice, fieldClass, labelClass, RowMenu, SwitchRow, useAction } from "@/components/shell/action";
 import { IconBadge } from "@/components/shell/bits";
 import { Button } from "@/components/ui/button";
-import { formatAmountInput, parseAmount } from "@/lib/format";
+import { formatAmountInput, formatMoney, parseAmount } from "@/lib/format";
 import { HUES, envelopeHue, hueVar, nextHue } from "@/lib/hue";
 import { ICONS, iconOf, type IconKey } from "@/lib/icons";
 import { cn } from "@/lib/utils";
@@ -15,7 +15,17 @@ import { cn } from "@/lib/utils";
 type Kind = "bank" | "e_wallet" | "cash" | "external";
 type Look = { icon: string | null; hue: number };
 export type Fund = Look & { id: string; name: string; kind: Kind; minBalance: number; countsAsUsable: boolean; archived: boolean };
-export type Budget = Look & { id: string; name: string; isSystem: boolean; isSavings?: boolean; goal?: number | null; goalDate?: string | null };
+export type Budget = Look & {
+  id: string;
+  name: string;
+  isSystem: boolean;
+  isSavings?: boolean;
+  goal?: number | null;
+  goalDate?: string | null;
+  archived?: boolean;
+  /** What it holds in today's open cycle, null when no Fund holds any share of it. */
+  held?: number | null;
+};
 export type Category = Look & {
   id: string;
   name: string;
@@ -378,9 +388,12 @@ function BudgetRow({ budget, up, down }: { budget: Budget; up: string[] | null; 
   const { run, pending, alert } = useAction();
   const { nameId, picker, actions } = useRowEdit();
   const [goal, setGoal] = useState(budget.goal ? formatAmountInput(String(budget.goal)) : "");
+  const [asking, setAsking] = useState(false);
+  const archive = (moveBalance?: boolean) =>
+    run(() => archiveEnvelope(budget.id, true, moveBalance), `${budget.name} archived`, () => setAsking(false));
   return (
     <ViewTransition name={`row-${budget.id}`} share="row-move" update="row-move">
-      <li className="border-t border-divider py-1.5 pr-1 pl-2 first:border-t-0">
+      <li className={cn("border-t border-divider py-1.5 pr-1 pl-2 first:border-t-0", budget.archived && "[&_input]:text-muted-foreground")}>
         <div className="flex items-center gap-2">
           <LookPicker
             name={budget.name}
@@ -404,10 +417,33 @@ function BudgetRow({ budget, up, down }: { budget: Budget; up: string[] | null; 
             actions={
               budget.isSystem
                 ? actions
-                : [...actions, { label: "Delete", destructive: true, onClick: () => run(() => deleteEnvelope(budget.id), `Deleted ${budget.name}`) }]
+                : [
+                    ...actions,
+                    budget.archived
+                      ? { label: "Restore", onClick: () => run(() => archiveEnvelope(budget.id, false), `${budget.name} is back`) }
+                      : { label: "Archive", onClick: () => (budget.held != null ? setAsking(true) : archive()) },
+                    { label: "Delete", destructive: true, onClick: () => run(() => deleteEnvelope(budget.id), `Deleted ${budget.name}`) },
+                  ]
             }
           />
         </div>
+        {budget.archived && <p className="mr-3 mb-1 ml-2 text-xs text-muted-foreground">Archived: hidden from Record, the Plan and the Overview</p>}
+        {asking && (
+          <div role="alert" className="mt-1 mr-3 mb-2 ml-2 flex flex-col gap-3 rounded-panel bg-secondary/45 p-4">
+            <p className="text-[0.9375rem]">
+              {budget.name} still holds {formatMoney(budget.held ?? 0)}. Archiving moves it to Unallocated in each Fund that holds it.
+              Every Fund total stays the same.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button disabled={pending} onClick={() => archive(true)}>
+                Move and archive
+              </Button>
+              <Button variant="ghost" disabled={pending} onClick={() => setAsking(false)}>
+                Keep it
+              </Button>
+            </div>
+          </div>
+        )}
         {!budget.isSystem && (
           <div className="mr-3 ml-2">
             <SwitchRow

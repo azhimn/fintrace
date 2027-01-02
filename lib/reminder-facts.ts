@@ -16,7 +16,7 @@ export async function remindersFor(dal: Dal, now = new Date()) {
   const zone = s?.timeZone ?? "Asia/Jakarta";
   const { date } = localNow(zone, now);
   const local = (at: Date | null | undefined) => (at ? localNow(zone, at).date : null);
-  const goals = envelopes.filter((e) => e.isSavings && e.goal && e.goalDate);
+  const goals = envelopes.filter((e) => e.isSavings && e.goal && e.goalDate && !e.archived);
   const cycle = cycles.find((c) => c.startDate <= date && c.endDate >= date) ?? cycles[0];
   const held = goals.length && cycle ? envelopeBalances(goals.map((e) => e.id), await dal.transactions(cycle.id), [], accounts) : null;
   return reminders({

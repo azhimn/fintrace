@@ -21,16 +21,18 @@ const quiet = "rounded-button text-[0.9375rem] text-muted-foreground hover:bg-ac
 export default async function BudgetsPage({ searchParams }: PageProps<"/budgets">) {
   const dal = await getDal();
   const date = today();
-  const [cycles, accounts, envelopes] = await Promise.all([dal.cycles(), dal.accounts(), dal.envelopes()]);
+  const [cycles, accounts, all] = await Promise.all([dal.cycles(), dal.accounts(), dal.envelopes()]);
   const cycle = pickCycle(cycles, (await searchParams).cycle, date);
   const [txns, plan] = cycle ? await Promise.all([dal.transactions(cycle.id), dal.planItems(cycle.id)]) : [[], []];
 
   const balances = envelopeBalances(
-    envelopes.map((e) => e.id),
+    all.map((e) => e.id),
     txns,
     plan,
     accounts,
   );
+  // An archived Budget only shows in a cycle where it still holds money.
+  const envelopes = all.filter((e) => !e.archived || balances.get(e.id)!.remaining !== 0);
   const pairMap = pairBalances(accounts, txns);
   const fundNames = new Map(accounts.map((a) => [a.id, a.name]));
   const byFund = (id: string) => breakdownOf(pairMap, 1, id, fundNames);

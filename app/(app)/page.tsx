@@ -66,7 +66,8 @@ export default async function OverviewPage() {
   );
   const active = envelopes.filter((e) => {
     const b = budgets.get(e.id)!;
-    return b.planned || b.allocated || b.spent || b.movedOut;
+    // An archived Budget only shows while it still holds money.
+    return e.archived ? b.remaining !== 0 : b.planned || b.allocated || b.spent || b.movedOut;
   });
   const split = cycle ? needsVsWants(txns, subcategories, cycleDays(cycle)) : [];
   const names = new Map(accounts.map((a) => [a.id, a.name]));

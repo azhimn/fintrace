@@ -154,6 +154,8 @@ export const envelopes = pgTable(
     isSavings: boolean("is_savings").notNull().default(false),
     goal: rupiah("goal"),
     goalDate: date("goal_date"),
+    // Hidden from pickers and the Overview; archiving moves what it holds to Unallocated first.
+    archived: boolean("archived").notNull().default(false),
   },
   (t) => [index("envelopes_user_idx").on(t.userId)],
 );
