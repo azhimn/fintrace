@@ -53,7 +53,8 @@ export const recordInput = z
   })
   .refine((r) => lineTotal(r) >= 0, { message: "The discount is larger than the price", path: ["discount"] });
 
-export type RecordInput = z.input<typeof recordInput>;
+/** `paidBy`: a person who paid this expense out of what they owe; the server records their repayment. */
+export type RecordInput = z.input<typeof recordInput> & { paidBy?: string };
 
 const own = (kind: Kind) => kind !== "external";
 

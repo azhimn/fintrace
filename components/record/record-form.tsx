@@ -2,7 +2,7 @@
 
 import { CaretDownIcon, CheckCircleIcon, PlayIcon, XIcon } from "@phosphor-icons/react";
 import { useEffect, useId, useRef, useState } from "react";
-import { deletePlanItem, deleteRecord, savePlanItem, saveRecord, startCycleAndSave, type SaveResult } from "@/app/(app)/actions";
+import { deleteBorrow, deletePlanItem, deleteRecord, savePlanItem, saveRecord, startCycleAndSave, type SaveResult } from "@/app/(app)/actions";
 import { SlidingPill } from "@/components/shell/action";
 import { ScrollThumb } from "@/components/shell/scroll-thumb";
 import { Button } from "@/components/ui/button";
@@ -182,6 +182,8 @@ export function RecordForm({ data, initial, plan, mode = "add", onDone, onClose,
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [more, setMore] = useState(!!openMore);
+  // Who paid this expense out of what they owe the user; new records only.
+  const [paidBy, setPaidBy] = useState("");
   const [busy, setBusy] = useState(false);
   const [cycle, setCycle] = useState<{ date: string; start: string; again: boolean } | null>(null);
   const itemRef = useRef<HTMLInputElement>(null);
@@ -231,6 +233,7 @@ export function RecordForm({ data, initial, plan, mode = "add", onDone, onClose,
   const categories = kind ? data.categories.filter((c) => c.kind === kind) : [];
   const amount = parseAmount(state.amount);
   const input = toInput(state);
+  const record: RecordInput = paidBy && state.type === "expense" && mode === "add" && !plan ? { ...input, paidBy } : input;
   const total = Number.isFinite(input.amount) && Number.isFinite(input.discount) && /^\d+(\.\d{1,3})?$/.test(input.quantity)
     ? lineTotal({ amount: input.amount, quantity: input.quantity, discount: input.discount })
     : null;
@@ -243,7 +246,9 @@ export function RecordForm({ data, initial, plan, mode = "add", onDone, onClose,
       dequeue(saved.id);
       return true;
     }
-    if (mode === "add") return plan ? !!(await deletePlanItem(saved.id)) : deleteRecord(saved.id);
+    if (mode === "add" && plan) return !!(await deletePlanItem(saved.id));
+    // An expense paid from what someone owes also removes their repayment, which shares its id.
+    if (mode === "add") return (await deleteRecord(saved.id)) && (!saved.paidBy || (await deleteBorrow(saved.id)) === true);
     // Put the row back as it was before this edit.
     const result = plan ? await savePlanItem(plan.cycleId, initial, "edit") : await saveRecord(initial, "edit");
     return result.ok;
@@ -277,6 +282,7 @@ export function RecordForm({ data, initial, plan, mode = "add", onDone, onClose,
       frequency: s.frequency,
     }));
     setMore(false);
+    setPaidBy("");
     picks.load("");
     requestAnimationFrame(() => itemRef.current?.focus());
   }
@@ -308,16 +314,16 @@ export function RecordForm({ data, initial, plan, mode = "add", onDone, onClose,
       return;
     }
     const offlineSave = () => {
-      enqueue(input);
-      finish(input, again, true);
+      enqueue(record);
+      finish(record, again, true);
     };
     if (mode === "add" && !plan && !navigator.onLine) return offlineSave();
     setBusy(true);
     try {
       const result = plan
         ? await savePlanItem(plan.cycleId, { ...input, date: input.date || null, frequency: state.frequency }, mode)
-        : await saveRecord(input, mode);
-      handle(result, input, again);
+        : await saveRecord(record, mode);
+      handle(result, record, again);
     } catch {
       // The request never reached the server: keep a new record on the device, refuse an edit.
       if (mode === "add" && !plan) offlineSave();
@@ -331,7 +337,7 @@ export function RecordForm({ data, initial, plan, mode = "add", onDone, onClose,
     if (!cycle || busy) return;
     setBusy(true);
     try {
-      handle(await startCycleAndSave(cycle.start, input, mode), input, cycle.again);
+      handle(await startCycleAndSave(cycle.start, record, mode), record, cycle.again);
     } catch {
       setFormError("You're offline. Starting a cycle needs a connection.");
     } finally {
@@ -608,6 +614,23 @@ export function RecordForm({ data, initial, plan, mode = "add", onDone, onClose,
                             error={err("sourceEnvelopeId")}
                             wide={state.type !== "transfer"}
                           />
+                        )}
+                        {state.type === "expense" && mode === "add" && !plan && data.owedBy.length > 0 && (
+                          <Field
+                            label="Paid from what someone owes"
+                            htmlFor={fid("paid-by")}
+                            hint={paidBy ? `Records ${paidBy} paying you back the same amount into this Fund` : undefined}
+                            wide
+                          >
+                            <select id={fid("paid-by")} value={paidBy} onChange={(e) => setPaidBy(e.target.value)} className={fieldClass}>
+                              <option value="">No, I paid</option>
+                              {data.owedBy.map((p) => (
+                                <option key={p.person} value={p.person}>
+                                  {p.person}, owes {formatMoney(p.net)}
+                                </option>
+                              ))}
+                            </select>
+                          </Field>
                         )}
                         {state.type === "saving" && (
                           <Field label="Goes into" htmlFor={fid("saving-into")} error={err("destEnvelopeId")} wide>

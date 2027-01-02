@@ -722,6 +722,35 @@ describe("M5 supporting screens", () => {
     expect((await me.envelopes()).find((e) => e.id === meal)!.archived).toBe(false);
   });
 
+  it("records an expense paid out of what someone owes as their repayment into the same Fund", async () => {
+    const me = scopedTo(db, (await seedUser(db, "owedpay", "hash")).userId);
+    const date = (await import("../calendar")).today();
+    expect(await me.startCycle(date, date, Number(date.slice(8)))).toBeNull();
+    const accts = await me.accounts();
+    const [jago, cash, external] = ["Jago", "Cash"].map((n) => accts.find((a) => a.name === n)!.id).concat(accts.find((a) => a.kind === "external")!.id);
+    const meal = (await me.envelopes()).find((e) => e.name === "Meal")!.id;
+    expect(await me.addTransaction({ id: crypto.randomUUID(), item: "Pay", type: "income", sourceAccountId: external, destAccountId: jago, amount: 500_000, date })).toEqual({ ok: true });
+    expect(await me.addBorrow({ person: "Budi", direction: "out", item: "Loan", amount: 100_000, date, sourceAccountId: jago, envelopeId: meal })).toBeNull();
+
+    const expense = { item: "Lunch", type: "expense", sourceAccountId: cash, destAccountId: external, amount: 30_000, date };
+    expect(await me.addTransaction({ ...expense, id: crypto.randomUUID(), paidBy: "Ani" })).toMatchObject({ message: expect.stringMatching(/doesn't owe/) });
+    expect(await me.addTransaction({ ...expense, id: crypto.randomUUID(), paidBy: "Budi", amount: 150_000 })).toMatchObject({ message: expect.stringMatching(/owes you only/) });
+    const id = crypto.randomUUID();
+    expect(await me.addTransaction({ ...expense, id, paidBy: "Budi" })).toEqual({ ok: true });
+    // Resent from the offline queue: saved once, repayment included.
+    expect(await me.addTransaction({ ...expense, id, paidBy: "Budi" })).toEqual({ ok: true });
+
+    const [cycle] = await me.cycles();
+    const txns = await me.transactions(cycle.id);
+    expect(accountBalances(accts, txns).get(cash)).toBe(0);
+    const rows = (await me.borrows()).filter((b) => b.lender === "Budi");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id, amount: -30_000, item: "Lunch", sourceAccountId: cash });
+    // The repayment goes back into Meal, the Budget the loan left.
+    expect(txns.find((t) => t.borrowId === id)).toMatchObject({ type: "income", destAccountId: cash, destEnvelopeId: meal, amount: 30_000 });
+    expect(await me.deleteBorrow(id)).toBe(true);
+  });
+
   it("pushes due reminders once a local day at the user's hour, and drops devices that are gone", async () => {
     const userId = (await seedUser(db, "pusher", "hash")).userId;
     const me = scopedTo(db, userId);
